@@ -1,0 +1,19 @@
+# Dependencies and build output
+node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+api/build/
+api/.gradle/
+.gradle/
+
+# Local secrets and data
+.env
+infra/.env
+*.log
+api/.data/
+
+# IDE
+.idea/
+.vscode/
+*.iml

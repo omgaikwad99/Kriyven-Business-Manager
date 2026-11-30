@@ -1,0 +1,184 @@
+{
+  "key": "printing",
+  "name": "Printing press",
+  "description": "Print jobs from enquiry to delivery with job costing, customer payments and paper stock.",
+  "industry": "Printing",
+  "order": 10,
+  "keywords": ["print", "printing", "printer", "press", "flex", "banner", "visiting card", "offset", "brochure", "screen printing"],
+  "config": {
+    "schemaVersion": 1,
+    "businessType": "printing",
+    "businessLabel": "Printing press",
+    "modules": ["records", "inventory", "money", "approvals", "automations", "dashboards", "reports"],
+    "terminology": { "item": "Material", "items": "Materials", "customer": "Customer", "customers": "Customers" },
+    "units": [
+      { "code": "sheet", "label": "Sheet", "decimals": 0 },
+      { "code": "ream", "label": "Ream", "decimals": 0 },
+      { "code": "kg", "label": "Kilogram", "decimals": 3 },
+      { "code": "l", "label": "Litre", "decimals": 3 },
+      { "code": "pcs", "label": "Piece", "decimals": 0 }
+    ],
+    "categories": [
+      { "code": "paper", "label": "Paper" },
+      { "code": "ink", "label": "Ink" },
+      { "code": "plates", "label": "Plates" },
+      { "code": "finishing", "label": "Finishing" }
+    ],
+    "roles": [
+      {
+        "key": "staff", "label": "Staff",
+        "permissions": {
+          "customer": ["read", "create", "update"],
+          "job": ["read", "create", "update", "transition"],
+          "payment": ["read", "create"]
+        },
+        "inventory": ["read", "move"],
+        "viewRestricted": false
+      },
+      {
+        "key": "accounts", "label": "Accounts",
+        "permissions": { "*": ["read"], "payment": ["read", "create", "update"] },
+        "inventory": ["read"],
+        "money": ["read", "record", "invoice"],
+        "viewRestricted": true
+      }
+    ],
+    "entities": [
+      {
+        "key": "customer", "label": "Customer", "pluralLabel": "Customers", "titleField": "name",
+        "fields": [
+          { "key": "name", "label": "Name", "type": "text", "required": true, "showInList": true },
+          { "key": "phone", "label": "Phone", "type": "phone", "showInList": true },
+          { "key": "email", "label": "Email", "type": "email" },
+          { "key": "address", "label": "Address", "type": "longText" },
+          { "key": "gstin", "label": "GSTIN", "type": "text", "maxLength": 15 }
+        ]
+      },
+      {
+        "key": "job", "label": "Print job", "pluralLabel": "Print jobs", "titleField": "title", "workflow": "jobFlow",
+        "fields": [
+          { "key": "title", "label": "Job title", "type": "text", "required": true, "showInList": true },
+          { "key": "customer", "label": "Customer", "type": "reference", "target": "customer", "required": true, "showInList": true },
+          { "key": "product", "label": "Product", "type": "select", "options": [
+            { "value": "visitingCards", "label": "Visiting cards" },
+            { "value": "flexBanner", "label": "Flex banner" },
+            { "value": "brochure", "label": "Brochure" },
+            { "value": "letterhead", "label": "Letterhead" },
+            { "value": "invitation", "label": "Invitation cards" },
+            { "value": "other", "label": "Other" } ] },
+          { "key": "paperType", "label": "Paper type", "type": "select", "options": [
+            { "value": "artPaper", "label": "Art paper" },
+            { "value": "maplitho", "label": "Maplitho" },
+            { "value": "cardStock", "label": "Card stock" },
+            { "value": "vinyl", "label": "Vinyl" } ] },
+          { "key": "gsm", "label": "GSM", "type": "number", "min": 40, "max": 600 },
+          { "key": "copies", "label": "Copies", "type": "number", "min": 1, "showInList": true },
+          { "key": "dueDate", "label": "Due date", "type": "date", "showInList": true },
+          { "key": "designApproved", "label": "Design approved by customer", "type": "boolean" },
+          { "key": "quotedAmount", "label": "Quoted amount", "type": "money", "min": 0, "showInList": true },
+          { "key": "paymentsReceived", "label": "Payments received", "type": "rollup",
+            "rollup": { "entity": "payment", "via": "job", "field": "amount", "fn": "sum" } },
+          { "key": "balanceDue", "label": "Balance due", "type": "computed", "formula": "quotedAmount - paymentsReceived", "showInList": true },
+          { "key": "paperCost", "label": "Paper cost", "type": "money", "min": 0, "restricted": true },
+          { "key": "inkCost", "label": "Ink cost", "type": "money", "min": 0, "restricted": true },
+          { "key": "laborCost", "label": "Labour cost", "type": "money", "min": 0, "restricted": true },
+          { "key": "otherCost", "label": "Other cost", "type": "money", "min": 0, "restricted": true },
+          { "key": "totalCost", "label": "Total cost", "type": "computed", "formula": "paperCost + inkCost + laborCost + otherCost", "restricted": true },
+          { "key": "margin", "label": "Margin", "type": "computed", "formula": "quotedAmount - totalCost", "restricted": true }
+        ]
+      },
+      {
+        "key": "payment", "label": "Payment", "pluralLabel": "Payments", "titleField": "receiptNo",
+        "fields": [
+          { "key": "receiptNo", "label": "Receipt no.", "type": "text", "required": true, "showInList": true },
+          { "key": "job", "label": "Print job", "type": "reference", "target": "job", "required": true, "showInList": true },
+          { "key": "amount", "label": "Amount", "type": "money", "required": true, "min": 0.01, "showInList": true },
+          { "key": "mode", "label": "Mode", "type": "select", "options": [
+            { "value": "cash", "label": "Cash" },
+            { "value": "upi", "label": "UPI" },
+            { "value": "bank", "label": "Bank transfer" },
+            { "value": "cheque", "label": "Cheque" } ] },
+          { "key": "paidOn", "label": "Paid on", "type": "date", "required": true, "showInList": true }
+        ]
+      }
+    ],
+    "workflows": [
+      {
+        "key": "jobFlow", "label": "Print job flow", "initialStage": "enquiry",
+        "stages": [
+          { "key": "enquiry", "label": "Enquiry" },
+          { "key": "quoted", "label": "Quotation sent" },
+          { "key": "advanceReceived", "label": "Advance received" },
+          { "key": "designing", "label": "Design" },
+          { "key": "customerApproval", "label": "Customer approval" },
+          { "key": "printing", "label": "Printing" },
+          { "key": "delivered", "label": "Delivered" },
+          { "key": "paid", "label": "Fully paid", "terminal": true },
+          { "key": "cancelled", "label": "Cancelled", "terminal": true }
+        ],
+        "transitions": [
+          { "from": "enquiry", "to": "quoted", "label": "Send quotation", "requiredFields": ["quotedAmount"] },
+          { "from": "quoted", "to": "advanceReceived", "label": "Advance received" },
+          { "from": "advanceReceived", "to": "designing", "label": "Start design" },
+          { "from": "designing", "to": "customerApproval", "label": "Send for customer approval" },
+          { "from": "customerApproval", "to": "designing", "label": "Changes requested" },
+          { "from": "customerApproval", "to": "printing", "label": "Start printing", "requiredFields": ["designApproved"] },
+          { "from": "printing", "to": "delivered", "label": "Mark delivered" },
+          { "from": "delivered", "to": "paid", "label": "Mark fully paid" },
+          { "from": "enquiry", "to": "cancelled", "label": "Cancel", "approval": { "approverRoles": ["OWNER"] } },
+          { "from": "quoted", "to": "cancelled", "label": "Cancel", "approval": { "approverRoles": ["OWNER"] } }
+        ]
+      }
+    ],
+    "automations": [
+      {
+        "key": "deliveredWithBalance", "label": "Alert when a job is delivered with balance due",
+        "trigger": { "type": "stageChanged", "entity": "job", "toStage": "delivered" },
+        "conditions": [ { "field": "balanceDue", "op": "gt", "value": 0 } ],
+        "actions": [ { "type": "notify", "roles": ["OWNER", "accounts"], "message": "{{title}} delivered with ₹{{balanceDue}} still due" } ]
+      },
+      {
+        "key": "lowStock", "label": "Alert when material stock is low",
+        "trigger": { "type": "stockLow" },
+        "actions": [ { "type": "notify", "roles": ["OWNER", "staff"], "message": "Low stock: {{name}} ({{balance}} {{unit}} left)" } ]
+      }
+    ],
+    "dashboards": [
+      {
+        "key": "main", "label": "Today",
+        "widgets": [
+          { "key": "openJobs", "type": "count", "label": "Open jobs", "entity": "job",
+            "filters": [ { "field": "stage", "op": "neq", "value": "paid" }, { "field": "stage", "op": "neq", "value": "cancelled" } ] },
+          { "key": "pending", "type": "sum", "label": "Pending balance", "entity": "job", "field": "balanceDue",
+            "filters": [ { "field": "stage", "op": "neq", "value": "cancelled" } ] },
+          { "key": "quoted", "type": "sum", "label": "Quoted value", "entity": "job", "field": "quotedAmount" },
+          { "key": "margin", "type": "sum", "label": "Total margin", "entity": "job", "field": "margin" },
+          { "key": "byStage", "type": "groupCount", "label": "Jobs by stage", "entity": "job", "groupBy": "stage" },
+          { "key": "recentJobs", "type": "recent", "label": "Latest jobs", "entity": "job", "limit": 5 },
+          { "key": "lowStock", "type": "lowStock", "label": "Low stock materials" }
+        ]
+      }
+    ],
+    "reports": [
+      { "key": "jobCosting", "label": "Job costing", "entity": "job",
+        "columns": ["title", "stage", "copies", "quotedAmount", "totalCost", "margin"],
+        "aggregates": [ { "field": "quotedAmount", "fn": "sum" }, { "field": "totalCost", "fn": "sum" }, { "field": "margin", "fn": "sum" } ] },
+      { "key": "pendingPayments", "label": "Pending payments", "entity": "job",
+        "columns": ["title", "customer", "stage", "quotedAmount", "paymentsReceived", "balanceDue"],
+        "filters": [ { "field": "balanceDue", "op": "gt", "value": 0 } ],
+        "aggregates": [ { "field": "balanceDue", "fn": "sum" } ] }
+    ],
+    "money": {
+      "partyEntities": ["customer"],
+      "expenseCategories": [ { "code": "paper", "label": "Paper & media" }, { "code": "ink", "label": "Ink & consumables" }, { "code": "rent", "label": "Rent" }, { "code": "salary", "label": "Salaries" }, { "code": "electricity", "label": "Electricity" }, { "code": "other", "label": "Other" } ],
+      "incomeCategories": [ { "code": "sales", "label": "Sales" }, { "code": "other", "label": "Other" } ]
+    },
+    "inventory": {
+      "allowNegativeStock": false,
+      "itemFields": [
+        { "key": "gsm", "label": "GSM", "type": "number", "min": 0 },
+        { "key": "brand", "label": "Brand", "type": "text" }
+      ]
+    }
+  }
+}

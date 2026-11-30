@@ -1,0 +1,128 @@
+[
+  {
+    "id": "what-is-kriyven",
+    "keywords": ["what is", "kriyven", "about", "kya hai", "काय आहे", "क्या है"],
+    "answers": {
+      "en": "Kriyven is a business management app that adapts to any kind of business. Describe your business, review the setup it suggests (records, fields, workflow stages, units, dashboards), approve it, and start working. You can change the setup at any time.",
+      "hi": "Kriyven एक बिज़नेस मैनेजमेंट ऐप है जो हर तरह के व्यवसाय के अनुसार ढल जाता है। अपने व्यवसाय का वर्णन करें, सुझाया गया सेटअप (रिकॉर्ड, फ़ील्ड, वर्कफ़्लो चरण, यूनिट, डैशबोर्ड) देखें, मंज़ूरी दें और काम शुरू करें। सेटअप कभी भी बदला जा सकता है।",
+      "mr": "Kriyven हे प्रत्येक प्रकारच्या व्यवसायाशी जुळवून घेणारे व्यवसाय व्यवस्थापन ॲप आहे. तुमच्या व्यवसायाचे वर्णन करा, सुचवलेला सेटअप (रेकॉर्ड, फील्ड, वर्कफ्लो टप्पे, युनिट, डॅशबोर्ड) तपासा, मंजूर करा आणि काम सुरू करा. सेटअप कधीही बदलता येतो."
+    }
+  },
+  {
+    "id": "other-business",
+    "keywords": ["my business", "not listed", "other business", "different business", "template", "industry", "मेरा व्यवसाय", "माझा व्यवसाय"],
+    "answers": {
+      "en": "Choose 'Other business' during sign-up and describe what you do in a sentence or two. The assistant proposes records, stages and units for you to review. Nothing is applied until you approve it, and you can keep adjusting it later.",
+      "hi": "साइन-अप के समय 'Other business' चुनें और एक-दो वाक्यों में बताएं कि आप क्या करते हैं। सहायक रिकॉर्ड, चरण और यूनिट सुझाता है जिन्हें आप देख सकते हैं। आपकी मंज़ूरी के बिना कुछ भी लागू नहीं होता।",
+      "mr": "साइन-अप करताना 'Other business' निवडा आणि तुम्ही काय करता ते एक-दोन वाक्यांत सांगा. सहाय्यक रेकॉर्ड, टप्पे आणि युनिट सुचवतो. तुमच्या मंजुरीशिवाय काहीही लागू होत नाही."
+    }
+  },
+  {
+    "id": "custom-fields",
+    "keywords": ["field", "custom", "add column", "customize", "फ़ील्ड", "फील्ड"],
+    "answers": {
+      "en": "Owners can open Settings → Customize with AI and type, for example, 'add date field Next visit to Appointment'. You will see a preview of the change; approve it to apply. Existing data is never deleted when fields are removed.",
+      "hi": "मालिक Settings → Customize with AI खोलकर लिख सकते हैं, जैसे 'add date field Next visit to Appointment'। बदलाव का प्रीव्यू दिखेगा; लागू करने के लिए मंज़ूरी दें। फ़ील्ड हटाने पर पुराना डेटा मिटाया नहीं जाता।",
+      "mr": "मालक Settings → Customize with AI उघडून लिहू शकतात, उदा. 'add date field Next visit to Appointment'. बदलाचे पूर्वावलोकन दिसेल; लागू करण्यासाठी मंजूर करा. फील्ड काढल्यावर जुना डेटा हटवला जात नाही."
+    }
+  },
+  {
+    "id": "workflow-approval",
+    "keywords": ["workflow", "stage", "approval", "approve", "status", "मंज़ूरी", "मंजुरी", "चरण", "टप्पा"],
+    "answers": {
+      "en": "Each record type can have stages (for example Enquiry → Quotation → Delivered). Moves between stages can be limited to roles, require fields, or need an owner's approval. Pending approvals appear in the Approvals inbox.",
+      "hi": "हर रिकॉर्ड प्रकार के चरण हो सकते हैं (जैसे Enquiry → Quotation → Delivered)। चरण बदलना भूमिका तक सीमित हो सकता है, ज़रूरी फ़ील्ड माँग सकता है या मालिक की मंज़ूरी चाहिए हो सकती है। लंबित मंज़ूरियाँ Approvals में दिखती हैं।",
+      "mr": "प्रत्येक रेकॉर्ड प्रकाराला टप्पे असू शकतात (उदा. Enquiry → Quotation → Delivered). टप्पा बदलणे भूमिकेपुरते मर्यादित असू शकते, आवश्यक फील्ड मागू शकते किंवा मालकाची मंजुरी लागू शकते. प्रलंबित मंजुरी Approvals मध्ये दिसतात."
+    }
+  },
+  {
+    "id": "inventory",
+    "keywords": ["stock", "inventory", "unit", "material", "kg", "स्टॉक", "माल", "साठा"],
+    "answers": {
+      "en": "Inventory tracks items with your own units (kg, bags, litres, sheets…) and categories. Every receipt or issue is recorded in a stock ledger, low-stock alerts can notify you, and retries never double-count stock.",
+      "hi": "इन्वेंटरी आपकी अपनी यूनिट (kg, बैग, लीटर, शीट…) और श्रेणियों के साथ आइटम ट्रैक करती है। हर आवक-जावक स्टॉक लेजर में दर्ज होती है, कम स्टॉक पर सूचना मिल सकती है।",
+      "mr": "इन्व्हेंटरी तुमच्या स्वतःच्या युनिट (kg, पोती, लिटर, शीट…) आणि श्रेणींसह वस्तूंचा मागोवा घेते. प्रत्येक आवक-जावक स्टॉक लेजरमध्ये नोंदवली जाते आणि कमी साठ्याची सूचना मिळू शकते."
+    }
+  },
+  {
+    "id": "staff-access",
+    "keywords": ["staff", "employee", "role", "permission", "access", "कर्मचारी", "स्टाफ"],
+    "answers": {
+      "en": "Owners add staff from Settings → Members and choose a role. Roles decide which records a person can see or change; cost and margin fields can be hidden from staff. Staff can never see another business's data.",
+      "hi": "मालिक Settings → Members से स्टाफ जोड़ते हैं और भूमिका चुनते हैं। भूमिका तय करती है कि कौन क्या देख या बदल सकता है; लागत और मार्जिन स्टाफ से छिपाए जा सकते हैं।",
+      "mr": "मालक Settings → Members मधून कर्मचारी जोडतात आणि भूमिका निवडतात. भूमिका ठरवते की कोण काय पाहू किंवा बदलू शकतो; खर्च आणि नफा कर्मचाऱ्यांपासून लपवता येतो."
+    }
+  },
+  {
+    "id": "pricing",
+    "keywords": ["price", "pricing", "cost", "free", "plan", "subscription", "upgrade", "कीमत", "किंमत", "मूल्य", "प्लान"],
+    "answers": {
+      "en": "Kriyven is free for small teams: up to 10 users and 200 new records a month. Growth is ₹499/month (100 users, unlimited records) and Pro is ₹1499/month (500 users). Owners can upgrade or cancel anytime in Settings → Your Kriyven plan.",
+      "hi": "छोटी टीमों के लिए Kriyven मुफ़्त है: 10 यूज़र और हर महीने 200 नए रिकॉर्ड। Growth ₹499/महीना (100 यूज़र, असीमित रिकॉर्ड) और Pro ₹1499/महीना (500 यूज़र)। मालिक कभी भी सेटिंग्स में प्लान बदल या रद्द कर सकते हैं।",
+      "mr": "लहान टीमसाठी Kriyven मोफत आहे: 10 वापरकर्ते आणि दरमहा 200 नवीन नोंदी. Growth ₹499/महिना (100 वापरकर्ते, अमर्यादित नोंदी) आणि Pro ₹1499/महिना (500 वापरकर्ते). मालक कधीही सेटिंग्जमध्ये प्लॅन बदलू किंवा रद्द करू शकतात."
+    }
+  },
+  {
+    "id": "invoices-gst",
+    "keywords": ["invoice", "gst", "bill", "gstin", "tax", "pdf", "print", "upi", "payment link", "इनवॉइस", "बिल", "जीएसटी", "इनव्हॉइस"],
+    "answers": {
+      "en": "Yes. Open Invoices → New invoice. Add your GSTIN in Settings → Business profile to issue GST tax invoices (CGST/SGST or IGST is worked out automatically); without it Kriyven issues a Bill of Supply. Print or save as PDF, share a link, send it on WhatsApp/SMS/email, and add a UPI QR or an online payment link. E-invoicing (IRN) and e-way bills are not included yet.",
+      "hi": "हाँ। इनवॉइस → नया इनवॉइस खोलें। GST इनवॉइस के लिए सेटिंग्स → बिज़नेस प्रोफ़ाइल में अपना GSTIN डालें (CGST/SGST या IGST अपने-आप लगता है)। प्रिंट या PDF करें, लिंक शेयर करें, WhatsApp/SMS/ईमेल से भेजें, और UPI QR या ऑनलाइन भुगतान लिंक जोड़ें। ई-इनवॉइस और ई-वे बिल अभी शामिल नहीं हैं।",
+      "mr": "हो. इनव्हॉइस → नवीन इनव्हॉइस उघडा. GST इनव्हॉइससाठी सेटिंग्ज → व्यवसाय प्रोफाइलमध्ये तुमचा GSTIN टाका (CGST/SGST किंवा IGST आपोआप लागतो). प्रिंट किंवा PDF करा, लिंक शेअर करा, WhatsApp/SMS/ईमेलने पाठवा आणि UPI QR किंवा ऑनलाइन पेमेंट लिंक जोडा. ई-इनव्हॉइस आणि ई-वे बिल अद्याप समाविष्ट नाहीत."
+    }
+  },
+  {
+    "id": "scan-bill",
+    "keywords": ["scan", "photo", "receipt", "camera", "purchase", "supplier bill", "स्कैन", "फ़ोटो", "रसीद", "स्कॅन", "फोटो", "पावती"],
+    "answers": {
+      "en": "Open Scan a bill and take a photo of the supplier's bill. Kriyven reads the items, quantities and prices, matches them to your stock items and shows warnings if something looks wrong. Nothing changes until you check it and tap Add to stock; the same bill can't be added twice.",
+      "hi": "बिल स्कैन करें खोलें और सप्लायर के बिल की फ़ोटो लें। Kriyven सामान, मात्रा और दाम पढ़कर आपके स्टॉक से मिलाता है और कुछ गड़बड़ लगे तो चेतावनी देता है। जब तक आप जाँचकर 'स्टॉक में जोड़ें' न दबाएँ, कुछ नहीं बदलता; एक ही बिल दो बार नहीं जुड़ता।",
+      "mr": "बिल स्कॅन करा उघडा आणि पुरवठादाराच्या बिलाचा फोटो घ्या. Kriyven माल, प्रमाण आणि दर वाचून तुमच्या स्टॉकशी जुळवतो आणि काही चुकीचे वाटल्यास इशारा देतो. तुम्ही तपासून 'स्टॉकमध्ये जोडा' दाबेपर्यंत काहीही बदलत नाही; तेच बिल दोनदा जोडले जात नाही."
+    }
+  },
+  {
+    "id": "money-dues",
+    "keywords": ["dues", "owe", "udhaar", "expense", "income", "khata", "ledger", "balance", "बकाया", "उधार", "खर्च", "थकबाकी"],
+    "answers": {
+      "en": "The Money page records income, expenses, payments received and made, and supplier bills, and shows who owes you and whom you owe. You can also ask the assistant, for example: “What are my dues this month?”",
+      "hi": "पैसा पेज पर आमदनी, खर्च, मिले और दिए भुगतान और सप्लायर के बिल दर्ज होते हैं, और दिखता है कि किससे लेना है और किसे देना है। आप असिस्टेंट से भी पूछ सकते हैं: “इस महीने मेरा कितना बकाया है?”",
+      "mr": "पैसे पानावर उत्पन्न, खर्च, मिळालेली व दिलेली पेमेंट्स आणि पुरवठादारांची बिले नोंदवली जातात, आणि कोणाकडून येणे व कोणाला देणे आहे ते दिसते. तुम्ही असिस्टंटलाही विचारू शकता: “या महिन्यात माझी किती थकबाकी आहे?”"
+    }
+  },
+  {
+    "id": "offline-voice",
+    "keywords": ["offline", "internet", "network", "voice", "speak", "whatsapp", "sms", "ऑफ़लाइन", "इंटरनेट", "बोल", "ऑफलाइन", "बोला"],
+    "answers": {
+      "en": "Kriyven keeps working without internet: new entries are saved on your phone and sent automatically when you're back online. You can speak entries like “received 10 kg sugar” or “Ramesh ko 500 diye”, and get alerts or send invoices on WhatsApp, SMS or email.",
+      "hi": "इंटरनेट न हो तब भी Kriyven चलता है: नई एंट्री फ़ोन पर सेव होती हैं और इंटरनेट आते ही अपने-आप भेज दी जाती हैं। आप बोलकर एंट्री कर सकते हैं, जैसे “10 किलो चीनी आई” या “रमेश को 500 दिए”, और WhatsApp, SMS या ईमेल पर अलर्ट और इनवॉइस भेज सकते हैं।",
+      "mr": "इंटरनेट नसतानाही Kriyven चालते: नवीन नोंदी फोनवर सेव्ह होतात आणि इंटरनेट आल्यावर आपोआप पाठवल्या जातात. तुम्ही बोलून नोंद करू शकता, उदा. “10 किलो साखर आली” किंवा “रमेशला 500 दिले”, आणि WhatsApp, SMS किंवा ईमेलवर सूचना व इनव्हॉइस पाठवू शकता."
+    }
+  },
+  {
+    "id": "referral",
+    "keywords": ["refer", "referral", "invite", "friend", "रेफर", "आमंत्रण"],
+    "answers": {
+      "en": "Open Settings → Refer a business to copy your personal link. Businesses that sign up with it are counted on your referral page.",
+      "hi": "Settings → Refer a business खोलकर अपना लिंक कॉपी करें। इस लिंक से जुड़ने वाले व्यवसाय आपके रेफ़रल पेज पर गिने जाते हैं।",
+      "mr": "Settings → Refer a business उघडून तुमची लिंक कॉपी करा. या लिंकने सामील होणारे व्यवसाय तुमच्या रेफरल पानावर मोजले जातात."
+    }
+  },
+  {
+    "id": "data-safety",
+    "keywords": ["safe", "security", "data", "privacy", "backup", "सुरक्षित", "डेटा"],
+    "answers": {
+      "en": "Each business's data is isolated and every change is logged with who made it. The AI only sees your setup description, never your customer records, and it cannot change anything without your approval.",
+      "hi": "हर व्यवसाय का डेटा अलग रहता है और हर बदलाव किसने किया यह दर्ज होता है। AI केवल आपके सेटअप विवरण को देखता है, ग्राहकों के रिकॉर्ड नहीं, और आपकी मंज़ूरी के बिना कुछ नहीं बदल सकता।",
+      "mr": "प्रत्येक व्यवसायाचा डेटा स्वतंत्र असतो आणि प्रत्येक बदल कोणी केला याची नोंद होते. AI फक्त तुमच्या सेटअपचे वर्णन पाहतो, ग्राहकांचे रेकॉर्ड नाही, आणि तुमच्या मंजुरीशिवाय काहीही बदलू शकत नाही."
+    }
+  },
+  {
+    "id": "fallback",
+    "keywords": [],
+    "answers": {
+      "en": "I'm not sure about that yet. Try the step-by-step tutorials, or try the interactive demo to see how Kriyven works.",
+      "hi": "इसके बारे में मुझे अभी पक्का नहीं पता। चरण-दर-चरण ट्यूटोरियल देखें या इंटरैक्टिव डेमो आज़माएँ।",
+      "mr": "याबद्दल मला अजून खात्री नाही. टप्प्याटप्प्याने ट्युटोरियल पहा किंवा इंटरॅक्टिव्ह डेमो वापरून पहा."
+    }
+  }
+]

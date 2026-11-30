@@ -1,0 +1,24 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:kriyven-test-${random.uuid};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+
+kriyven:
+  security:
+    jwt-secret: automated-tests-only-secret-0123456789abcdef
+  rate-limit:
+    public-per-minute: 100000
+    ai-per-minute: 100000
+  demo:
+    seed: false
+  ai:
+    provider: mock
+  platform:
+    admins: platform-admin@example.test
+  payments:
+    provider: mock
+    razorpay:
+      webhook-secret: test-platform-webhook-secret
+  app:
+    public-url: https://app.example.test

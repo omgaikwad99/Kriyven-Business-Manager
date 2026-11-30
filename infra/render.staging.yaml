@@ -1,0 +1,62 @@
+# Render Blueprint for a STAGING environment. Review before use — nothing here has been deployed.
+# Plans and prices change; confirm current Render plans and costs before applying.
+# Secrets (KRIYVEN_JWT_SECRET, optional KRIYVEN_OPENAI_API_KEY) are entered in the Render dashboard (sync: false).
+services:
+  - type: web
+    name: kriyven-staging
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    autoDeploy: false
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: KRIYVEN_DB_HOST
+        fromDatabase:
+          name: kriyven-staging-db
+          property: host
+      - key: KRIYVEN_DB_PORT
+        fromDatabase:
+          name: kriyven-staging-db
+          property: port
+      - key: KRIYVEN_DB_NAME
+        fromDatabase:
+          name: kriyven-staging-db
+          property: database
+      - key: KRIYVEN_DB_USER
+        fromDatabase:
+          name: kriyven-staging-db
+          property: user
+      - key: KRIYVEN_DB_PASSWORD
+        fromDatabase:
+          name: kriyven-staging-db
+          property: password
+      - key: KRIYVEN_JWT_SECRET
+        sync: false
+      - key: KRIYVEN_OPENAI_API_KEY
+        sync: false
+      - key: KRIYVEN_DEMO_SEED
+        value: "true"
+      - key: KRIYVEN_AI_PROVIDER
+        value: mock
+      # Set to the staging URL (e.g. https://kriyven-staging.onrender.com) so emailed links work.
+      - key: KRIYVEN_PUBLIC_URL
+        sync: false
+      # openssl rand -base64 32 — keep it stable once payments are connected.
+      - key: KRIYVEN_ENCRYPTION_KEY
+        sync: false
+      - key: KRIYVEN_PLATFORM_ADMINS
+        sync: false
+      # Messaging and payments stay simulated on staging unless explicitly switched on.
+      - key: KRIYVEN_EMAIL_PROVIDER
+        value: log
+      - key: KRIYVEN_PHONE_PROVIDER
+        value: log
+      - key: KRIYVEN_PAYMENTS_PROVIDER
+        value: mock
+
+databases:
+  - name: kriyven-staging-db
+    databaseName: kriyven
+    user: kriyven
+    plan: basic-256mb

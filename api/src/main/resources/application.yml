@@ -1,0 +1,136 @@
+spring:
+  application:
+    name: kriyven-api
+  datasource:
+    # Either a full JDBC URL, or host/port/name parts (as exposed by managed Postgres providers such as Render).
+    url: ${KRIYVEN_DB_URL:jdbc:postgresql://${KRIYVEN_DB_HOST:localhost}:${KRIYVEN_DB_PORT:5432}/${KRIYVEN_DB_NAME:kriyven}}
+    username: ${KRIYVEN_DB_USER:kriyven}
+    password: ${KRIYVEN_DB_PASSWORD:kriyven}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    time-zone: UTC
+    deserialization:
+      use-big-decimal-for-floats: true
+      fail-on-trailing-tokens: true
+    serialization:
+      write-dates-as-timestamps: false
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 7MB
+  mail:
+    # Used only when KRIYVEN_EMAIL_PROVIDER=smtp
+    host: ${KRIYVEN_SMTP_HOST:localhost}
+    port: ${KRIYVEN_SMTP_PORT:587}
+    username: ${KRIYVEN_SMTP_USERNAME:}
+    password: ${KRIYVEN_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${KRIYVEN_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${KRIYVEN_SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+  mvc:
+    problemdetails:
+      enabled: false
+
+server:
+  forward-headers-strategy: framework
+  mime-mappings:
+    webmanifest: application/manifest+json
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  health:
+    mail:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+kriyven:
+  security:
+    # HMAC secret for signing access tokens. Must be >= 32 characters. Never commit real secrets.
+    jwt-secret: ${KRIYVEN_JWT_SECRET:}
+    token-ttl: ${KRIYVEN_TOKEN_TTL:PT12H}
+  cors:
+    allowed-origins: ${KRIYVEN_CORS_ORIGINS:http://localhost:5173}
+  rate-limit:
+    public-per-minute: ${KRIYVEN_PUBLIC_RATE_LIMIT:30}
+    ai-per-minute: ${KRIYVEN_AI_RATE_LIMIT:20}
+  ai:
+    # mock (default, deterministic, free) or openai (requires KRIYVEN_OPENAI_API_KEY and owner approval of billing)
+    provider: ${KRIYVEN_AI_PROVIDER:mock}
+    openai:
+      api-key: ${KRIYVEN_OPENAI_API_KEY:}
+      model: ${KRIYVEN_OPENAI_MODEL:gpt-4.1-mini}
+      # Speech-to-text for voice entry (Hindi, Marathi, English).
+      transcribe-model: ${KRIYVEN_OPENAI_TRANSCRIBE_MODEL:gpt-4o-mini-transcribe}
+      base-url: ${KRIYVEN_OPENAI_BASE_URL:https://api.openai.com}
+      timeout: PT60S
+  demo:
+    seed: ${KRIYVEN_DEMO_SEED:false}
+  app:
+    # Public address of the web app, used in links sent by email/SMS/WhatsApp (e.g. https://app.example.com).
+    public-url: ${KRIYVEN_PUBLIC_URL:http://localhost:5173}
+    # Base64 of 32 random bytes; encrypts stored payment-provider secrets. Generate: openssl rand -base64 32
+    encryption-key: ${KRIYVEN_ENCRYPTION_KEY:}
+  messaging:
+    # log (default: messages are recorded and logged, nothing is sent) or smtp
+    email-provider: ${KRIYVEN_EMAIL_PROVIDER:log}
+    email-from: ${KRIYVEN_EMAIL_FROM:Kriyven <no-reply@example.com>}
+    # log (default) or twilio (SMS + WhatsApp)
+    phone-provider: ${KRIYVEN_PHONE_PROVIDER:log}
+    twilio:
+      account-sid: ${KRIYVEN_TWILIO_ACCOUNT_SID:}
+      auth-token: ${KRIYVEN_TWILIO_AUTH_TOKEN:}
+      sms-from: ${KRIYVEN_TWILIO_SMS_FROM:}
+      messaging-service-sid: ${KRIYVEN_TWILIO_MESSAGING_SERVICE_SID:}
+      whatsapp-from: ${KRIYVEN_TWILIO_WHATSAPP_FROM:}
+      # Approved WhatsApp template with one variable {{1}}; needed for messages outside the 24h customer window.
+      whatsapp-content-sid: ${KRIYVEN_TWILIO_WHATSAPP_CONTENT_SID:}
+      base-url: https://api.twilio.com
+  payments:
+    # mock (default: simulated payment pages, no money moves) or razorpay
+    provider: ${KRIYVEN_PAYMENTS_PROVIDER:mock}
+    razorpay:
+      # Kriyven's own Razorpay account (subscription billing). Businesses connect their own account for invoices.
+      key-id: ${KRIYVEN_RAZORPAY_KEY_ID:}
+      key-secret: ${KRIYVEN_RAZORPAY_KEY_SECRET:}
+      webhook-secret: ${KRIYVEN_RAZORPAY_WEBHOOK_SECRET:}
+      base-url: https://api.razorpay.com
+  billing:
+    plans:
+      - key: free
+        name: Free
+        price-inr: 0
+        max-users: 10
+        max-records-per-month: 200
+      - key: growth
+        name: Growth
+        price-inr: 499
+        max-users: 100
+        razorpay-plan-id: ${KRIYVEN_RAZORPAY_PLAN_GROWTH:}
+      - key: pro
+        name: Pro
+        price-inr: 1499
+        max-users: 500
+        razorpay-plan-id: ${KRIYVEN_RAZORPAY_PLAN_PRO:}
+  platform:
+    # Comma-separated emails allowed to see platform analytics (the account's email must be verified).
+    admins: ${KRIYVEN_PLATFORM_ADMINS:omgaikwad29@gmail.com}

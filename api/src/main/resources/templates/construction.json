@@ -1,0 +1,257 @@
+{
+  "key": "construction",
+  "name": "Construction / builder",
+  "description": "Projects and sites with budgets, materials, contractors, milestones and buyer installments.",
+  "industry": "Construction",
+  "order": 20,
+  "keywords": ["construction", "builder", "building", "site", "contractor", "civil", "cement", "real estate", "developer", "renovation"],
+  "config": {
+    "schemaVersion": 1,
+    "businessType": "construction",
+    "businessLabel": "Construction company",
+    "modules": ["records", "inventory", "money", "approvals", "automations", "dashboards", "reports"],
+    "terminology": { "item": "Material", "items": "Materials", "customer": "Buyer", "customers": "Buyers" },
+    "units": [
+      { "code": "bag", "label": "Bag", "decimals": 0 },
+      { "code": "kg", "label": "Kilogram", "decimals": 3 },
+      { "code": "ton", "label": "Tonne", "decimals": 3 },
+      { "code": "cft", "label": "Cubic feet", "decimals": 2 },
+      { "code": "sqft", "label": "Square feet", "decimals": 2 },
+      { "code": "brass", "label": "Brass", "decimals": 2 },
+      { "code": "nos", "label": "Numbers", "decimals": 0 },
+      { "code": "l", "label": "Litre", "decimals": 3 }
+    ],
+    "categories": [
+      { "code": "cement", "label": "Cement" },
+      { "code": "steel", "label": "Steel" },
+      { "code": "aggregate", "label": "Sand & aggregate" },
+      { "code": "bricks", "label": "Bricks & blocks" },
+      { "code": "electrical", "label": "Electrical" },
+      { "code": "plumbing", "label": "Plumbing" },
+      { "code": "finishing", "label": "Finishing" }
+    ],
+    "roles": [
+      {
+        "key": "supervisor", "label": "Site supervisor",
+        "permissions": {
+          "project": ["read"],
+          "milestone": ["read", "transition"],
+          "siteExpense": ["read", "create", "update"],
+          "materialUsage": ["read", "create"],
+          "contractor": ["read"]
+        },
+        "inventory": ["read", "move"],
+        "viewRestricted": false
+      },
+      {
+        "key": "accounts", "label": "Accounts",
+        "permissions": {
+          "*": ["read"],
+          "contractorPayment": ["read", "create", "update"],
+          "customerInstallment": ["read", "create", "update"],
+          "siteExpense": ["read", "create", "update"]
+        },
+        "inventory": ["read"],
+        "money": ["read", "record", "invoice"],
+        "viewRestricted": true
+      }
+    ],
+    "entities": [
+      {
+        "key": "buyer", "label": "Buyer", "pluralLabel": "Buyers", "titleField": "name",
+        "fields": [
+          { "key": "name", "label": "Name", "type": "text", "required": true, "showInList": true },
+          { "key": "phone", "label": "Phone", "type": "phone", "showInList": true },
+          { "key": "email", "label": "Email", "type": "email" },
+          { "key": "address", "label": "Address", "type": "longText" }
+        ]
+      },
+      {
+        "key": "project", "label": "Project", "pluralLabel": "Projects", "titleField": "name", "workflow": "projectFlow",
+        "fields": [
+          { "key": "name", "label": "Project name", "type": "text", "required": true, "showInList": true },
+          { "key": "siteAddress", "label": "Site address", "type": "longText" },
+          { "key": "buyer", "label": "Buyer", "type": "reference", "target": "buyer" },
+          { "key": "startDate", "label": "Start date", "type": "date" },
+          { "key": "targetDate", "label": "Target completion", "type": "date", "showInList": true },
+          { "key": "contractValue", "label": "Contract value", "type": "money", "min": 0, "restricted": true },
+          { "key": "budget", "label": "Budget", "type": "money", "min": 0, "restricted": true },
+          { "key": "expenseTotal", "label": "Site expenses", "type": "rollup", "restricted": true,
+            "rollup": { "entity": "siteExpense", "via": "project", "field": "amount", "fn": "sum" } },
+          { "key": "materialCost", "label": "Material cost", "type": "rollup", "restricted": true,
+            "rollup": { "entity": "materialUsage", "via": "project", "field": "cost", "fn": "sum" } },
+          { "key": "contractorPaid", "label": "Paid to contractors", "type": "rollup", "restricted": true,
+            "rollup": { "entity": "contractorPayment", "via": "project", "field": "amount", "fn": "sum" } },
+          { "key": "actualCost", "label": "Actual cost", "type": "computed", "restricted": true,
+            "formula": "expenseTotal + materialCost + contractorPaid" },
+          { "key": "variance", "label": "Budget variance", "type": "computed", "restricted": true, "formula": "budget - actualCost" },
+          { "key": "received", "label": "Received from buyer", "type": "rollup", "restricted": true,
+            "rollup": { "entity": "customerInstallment", "via": "project", "field": "amount", "fn": "sum" } },
+          { "key": "receivable", "label": "Receivable", "type": "computed", "restricted": true, "formula": "contractValue - received" }
+        ]
+      },
+      {
+        "key": "milestone", "label": "Milestone", "pluralLabel": "Milestones", "titleField": "name", "workflow": "milestoneFlow",
+        "fields": [
+          { "key": "name", "label": "Milestone", "type": "text", "required": true, "showInList": true },
+          { "key": "project", "label": "Project", "type": "reference", "target": "project", "required": true, "showInList": true },
+          { "key": "dueDate", "label": "Due date", "type": "date", "showInList": true },
+          { "key": "installmentDue", "label": "Buyer installment due", "type": "money", "min": 0, "restricted": true }
+        ]
+      },
+      {
+        "key": "contractor", "label": "Contractor", "pluralLabel": "Contractors", "titleField": "name",
+        "fields": [
+          { "key": "name", "label": "Name", "type": "text", "required": true, "showInList": true },
+          { "key": "trade", "label": "Trade", "type": "select", "showInList": true, "options": [
+            { "value": "civil", "label": "Civil" },
+            { "value": "electrical", "label": "Electrical" },
+            { "value": "plumbing", "label": "Plumbing" },
+            { "value": "carpentry", "label": "Carpentry" },
+            { "value": "painting", "label": "Painting" } ] },
+          { "key": "phone", "label": "Phone", "type": "phone" },
+          { "key": "agreedAmount", "label": "Agreed amount", "type": "money", "min": 0, "restricted": true },
+          { "key": "paid", "label": "Paid", "type": "rollup", "restricted": true,
+            "rollup": { "entity": "contractorPayment", "via": "contractor", "field": "amount", "fn": "sum" } },
+          { "key": "dues", "label": "Dues", "type": "computed", "restricted": true, "formula": "agreedAmount - paid" }
+        ]
+      },
+      {
+        "key": "contractorPayment", "label": "Contractor payment", "pluralLabel": "Contractor payments", "titleField": "refNo",
+        "fields": [
+          { "key": "refNo", "label": "Reference no.", "type": "text", "required": true, "showInList": true },
+          { "key": "contractor", "label": "Contractor", "type": "reference", "target": "contractor", "required": true, "showInList": true },
+          { "key": "project", "label": "Project", "type": "reference", "target": "project", "required": true },
+          { "key": "amount", "label": "Amount", "type": "money", "required": true, "min": 0.01, "showInList": true },
+          { "key": "paidOn", "label": "Paid on", "type": "date", "required": true, "showInList": true }
+        ]
+      },
+      {
+        "key": "siteExpense", "label": "Site expense", "pluralLabel": "Site expenses", "titleField": "description",
+        "fields": [
+          { "key": "description", "label": "Description", "type": "text", "required": true, "showInList": true },
+          { "key": "project", "label": "Project", "type": "reference", "target": "project", "required": true, "showInList": true },
+          { "key": "category", "label": "Category", "type": "select", "options": [
+            { "value": "labour", "label": "Labour" },
+            { "value": "transport", "label": "Transport" },
+            { "value": "equipment", "label": "Equipment hire" },
+            { "value": "misc", "label": "Miscellaneous" } ] },
+          { "key": "amount", "label": "Amount", "type": "money", "required": true, "min": 0, "showInList": true },
+          { "key": "spentOn", "label": "Date", "type": "date", "required": true, "showInList": true }
+        ]
+      },
+      {
+        "key": "materialUsage", "label": "Material usage", "pluralLabel": "Material usage", "titleField": "description",
+        "fields": [
+          { "key": "description", "label": "Description", "type": "text", "required": true, "showInList": true },
+          { "key": "project", "label": "Project", "type": "reference", "target": "project", "required": true, "showInList": true },
+          { "key": "material", "label": "Material", "type": "reference", "target": "@item", "required": true },
+          { "key": "quantity", "label": "Quantity", "type": "number", "required": true, "min": 0 },
+          { "key": "cost", "label": "Cost", "type": "money", "min": 0, "showInList": true }
+        ]
+      },
+      {
+        "key": "customerInstallment", "label": "Buyer installment", "pluralLabel": "Buyer installments", "titleField": "refNo",
+        "fields": [
+          { "key": "refNo", "label": "Receipt no.", "type": "text", "required": true, "showInList": true },
+          { "key": "project", "label": "Project", "type": "reference", "target": "project", "required": true, "showInList": true },
+          { "key": "milestone", "label": "Milestone", "type": "reference", "target": "milestone" },
+          { "key": "amount", "label": "Amount", "type": "money", "required": true, "min": 0.01, "showInList": true },
+          { "key": "receivedOn", "label": "Received on", "type": "date", "required": true, "showInList": true },
+          { "key": "mode", "label": "Mode", "type": "select", "options": [
+            { "value": "cash", "label": "Cash" },
+            { "value": "upi", "label": "UPI" },
+            { "value": "bank", "label": "Bank transfer" },
+            { "value": "cheque", "label": "Cheque" } ] }
+        ]
+      }
+    ],
+    "workflows": [
+      {
+        "key": "projectFlow", "label": "Project flow", "initialStage": "planning",
+        "stages": [
+          { "key": "planning", "label": "Planning" },
+          { "key": "inProgress", "label": "In progress" },
+          { "key": "onHold", "label": "On hold" },
+          { "key": "completed", "label": "Completed", "terminal": true }
+        ],
+        "transitions": [
+          { "from": "planning", "to": "inProgress", "label": "Start work" },
+          { "from": "inProgress", "to": "onHold", "label": "Put on hold" },
+          { "from": "onHold", "to": "inProgress", "label": "Resume" },
+          { "from": "inProgress", "to": "completed", "label": "Complete project" }
+        ]
+      },
+      {
+        "key": "milestoneFlow", "label": "Milestone flow", "initialStage": "pending",
+        "stages": [
+          { "key": "pending", "label": "Pending" },
+          { "key": "inProgress", "label": "In progress" },
+          { "key": "done", "label": "Done", "terminal": true }
+        ],
+        "transitions": [
+          { "from": "pending", "to": "inProgress", "label": "Start" },
+          { "from": "inProgress", "to": "done", "label": "Mark done", "approval": { "approverRoles": ["OWNER"] } }
+        ]
+      }
+    ],
+    "automations": [
+      {
+        "key": "largeExpense", "label": "Alert owner about large site expenses",
+        "trigger": { "type": "recordCreated", "entity": "siteExpense" },
+        "conditions": [ { "field": "amount", "op": "gt", "value": 50000 } ],
+        "actions": [ { "type": "notify", "roles": ["OWNER"], "message": "Large site expense: {{description}} (₹{{amount}})" } ]
+      },
+      {
+        "key": "milestoneDone", "label": "Remind accounts to collect the installment",
+        "trigger": { "type": "stageChanged", "entity": "milestone", "toStage": "done" },
+        "actions": [ { "type": "notify", "roles": ["OWNER", "accounts"], "message": "Milestone '{{name}}' is done; collect the buyer installment" } ]
+      },
+      {
+        "key": "lowStock", "label": "Alert when material stock is low",
+        "trigger": { "type": "stockLow" },
+        "actions": [ { "type": "notify", "roles": ["OWNER", "supervisor"], "message": "Low stock: {{name}} ({{balance}} {{unit}} left)" } ]
+      }
+    ],
+    "dashboards": [
+      {
+        "key": "main", "label": "Sites overview",
+        "widgets": [
+          { "key": "active", "type": "count", "label": "Active projects", "entity": "project",
+            "filters": [ { "field": "stage", "op": "eq", "value": "inProgress" } ] },
+          { "key": "budget", "type": "sum", "label": "Total budget", "entity": "project", "field": "budget" },
+          { "key": "actual", "type": "sum", "label": "Actual cost", "entity": "project", "field": "actualCost" },
+          { "key": "receivable", "type": "sum", "label": "Receivable from buyers", "entity": "project", "field": "receivable" },
+          { "key": "byStage", "type": "groupCount", "label": "Projects by stage", "entity": "project", "groupBy": "stage" },
+          { "key": "expensesByProject", "type": "groupSum", "label": "Site expenses by project", "entity": "siteExpense",
+            "field": "amount", "groupBy": "project" },
+          { "key": "recentExpenses", "type": "recent", "label": "Latest site expenses", "entity": "siteExpense", "limit": 5 },
+          { "key": "lowStock", "type": "lowStock", "label": "Low stock materials" }
+        ]
+      }
+    ],
+    "reports": [
+      { "key": "budgetVsActual", "label": "Budget vs actual", "entity": "project",
+        "columns": ["title", "stage", "budget", "actualCost", "variance"],
+        "aggregates": [ { "field": "budget", "fn": "sum" }, { "field": "actualCost", "fn": "sum" }, { "field": "variance", "fn": "sum" } ] },
+      { "key": "contractorDues", "label": "Contractor dues", "entity": "contractor",
+        "columns": ["title", "trade", "agreedAmount", "paid", "dues"],
+        "aggregates": [ { "field": "dues", "fn": "sum" } ] },
+      { "key": "siteExpenses", "label": "Site expenses by category", "entity": "siteExpense",
+        "columns": ["title", "project", "category", "amount", "spentOn"], "groupBy": "category",
+        "aggregates": [ { "field": "amount", "fn": "sum" } ] }
+    ],
+    "money": {
+      "partyEntities": ["buyer", "contractor"],
+      "expenseCategories": [ { "code": "material", "label": "Material" }, { "code": "labour", "label": "Labour" }, { "code": "transport", "label": "Transport" }, { "code": "equipment", "label": "Equipment hire" }, { "code": "fees", "label": "Fees & approvals" }, { "code": "other", "label": "Other" } ],
+      "incomeCategories": [ { "code": "installment", "label": "Buyer installment" }, { "code": "other", "label": "Other" } ]
+    },
+    "inventory": {
+      "allowNegativeStock": false,
+      "itemFields": [
+        { "key": "grade", "label": "Grade", "type": "text" },
+        { "key": "brand", "label": "Brand", "type": "text" }
+      ]
+    }
+  }
+}

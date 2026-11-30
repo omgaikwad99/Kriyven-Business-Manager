@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "businessType": "petGrooming",
+  "businessLabel": "Paws & Suds pet grooming salon",
+  "modules": ["records", "inventory", "approvals", "automations", "dashboards", "reports"],
+  "terminology": { "customer": "Pet parent", "customers": "Pet parents", "items": "Supplies", "item": "Supply" },
+  "units": [
+    { "code": "bottle", "label": "Bottle", "decimals": 0 },
+    { "code": "ml", "label": "Millilitre", "decimals": 0 }
+  ],
+  "categories": [
+    { "code": "shampoo", "label": "Shampoo" },
+    { "code": "tools", "label": "Grooming tools" }
+  ],
+  "roles": [
+    {
+      "key": "groomer", "label": "Groomer",
+      "permissions": { "petParent": ["read"], "pet": ["read"], "appointment": ["read", "create", "update", "transition"] },
+      "inventory": ["read", "move"],
+      "viewRestricted": false
+    }
+  ],
+  "entities": [
+    {
+      "key": "petParent", "label": "Pet parent", "pluralLabel": "Pet parents", "titleField": "name",
+      "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true, "showInList": true },
+        { "key": "phone", "label": "Phone", "type": "phone", "required": true }
+      ]
+    },
+    {
+      "key": "pet", "label": "Pet", "pluralLabel": "Pets", "titleField": "name",
+      "fields": [
+        { "key": "name", "label": "Pet name", "type": "text", "required": true, "showInList": true },
+        { "key": "parent", "label": "Pet parent", "type": "reference", "target": "petParent", "required": true },
+        { "key": "species", "label": "Species", "type": "select", "required": true,
+          "options": [ { "value": "dog", "label": "Dog" }, { "value": "cat", "label": "Cat" } ] },
+        { "key": "weightKg", "label": "Weight (kg)", "type": "number", "min": 0, "max": 120 },
+        { "key": "visits", "label": "Visits", "type": "rollup", "rollup": { "entity": "appointment", "via": "pet", "fn": "count" } }
+      ]
+    },
+    {
+      "key": "appointment", "label": "Appointment", "pluralLabel": "Appointments", "titleField": "summary", "workflow": "visitFlow",
+      "fields": [
+        { "key": "summary", "label": "Summary", "type": "text", "required": true, "showInList": true },
+        { "key": "pet", "label": "Pet", "type": "reference", "target": "pet", "required": true },
+        { "key": "service", "label": "Service", "type": "select", "required": true,
+          "options": [ { "value": "bath", "label": "Bath" }, { "value": "haircut", "label": "Haircut" }, { "value": "nails", "label": "Nail trim" } ] },
+        { "key": "visitDate", "label": "Visit date", "type": "date", "required": true },
+        { "key": "price", "label": "Price", "type": "money", "min": 0 },
+        { "key": "productCost", "label": "Product cost", "type": "money", "min": 0, "restricted": true },
+        { "key": "margin", "label": "Margin", "type": "computed", "formula": "price - productCost", "restricted": true },
+        { "key": "paid", "label": "Paid", "type": "boolean", "defaultValue": false },
+        { "key": "followUp", "label": "Needs follow-up call", "type": "boolean" }
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "key": "visitFlow", "label": "Visit flow", "initialStage": "booked",
+      "stages": [
+        { "key": "booked", "label": "Booked" },
+        { "key": "inProgress", "label": "On the table" },
+        { "key": "done", "label": "Done", "terminal": true }
+      ],
+      "transitions": [
+        { "from": "booked", "to": "inProgress", "label": "Start grooming" },
+        { "from": "inProgress", "to": "done", "label": "Finish", "requiredFields": ["price"],
+          "approval": { "approverRoles": ["OWNER"] } }
+      ]
+    }
+  ],
+  "automations": [
+    {
+      "key": "unpaidVisit", "label": "Flag finished but unpaid visits",
+      "trigger": { "type": "stageChanged", "entity": "appointment", "toStage": "done" },
+      "conditions": [ { "field": "paid", "op": "neq", "value": true } ],
+      "actions": [
+        { "type": "notify", "roles": ["OWNER"], "message": "{{summary}} is done but unpaid (₹{{price}})" },
+        { "type": "setField", "field": "followUp", "value": true }
+      ]
+    },
+    {
+      "key": "lowShampoo", "label": "Low supplies",
+      "trigger": { "type": "stockLow" },
+      "actions": [ { "type": "notify", "roles": ["OWNER", "groomer"], "message": "Running low on {{name}}: {{balance}} {{unit}}" } ]
+    }
+  ],
+  "dashboards": [
+    {
+      "key": "main", "label": "Salon today",
+      "widgets": [
+        { "key": "open", "type": "count", "label": "Open visits", "entity": "appointment",
+          "filters": [ { "field": "stage", "op": "neq", "value": "done" } ] },
+        { "key": "revenue", "type": "sum", "label": "Revenue", "entity": "appointment", "field": "price" },
+        { "key": "margin", "type": "sum", "label": "Margin", "entity": "appointment", "field": "margin" },
+        { "key": "byService", "type": "groupCount", "label": "Visits by service", "entity": "appointment", "groupBy": "service" },
+        { "key": "low", "type": "lowStock", "label": "Low supplies" }
+      ]
+    }
+  ],
+  "reports": [
+    { "key": "visits", "label": "Visits by service", "entity": "appointment",
+      "columns": ["title", "service", "stage", "price", "margin"], "groupBy": "service",
+      "aggregates": [ { "field": "price", "fn": "sum" }, { "field": "margin", "fn": "sum" } ] }
+  ],
+  "inventory": {
+    "allowNegativeStock": false,
+    "itemFields": [ { "key": "fragrance", "label": "Fragrance", "type": "select",
+      "options": [ { "value": "oatmeal", "label": "Oatmeal" }, { "value": "lavender", "label": "Lavender" } ] } ]
+  }
+}

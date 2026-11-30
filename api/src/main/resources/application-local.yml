@@ -1,0 +1,16 @@
+# Zero-dependency local profile: H2 (PostgreSQL mode) saved to api/.data/ so entries survive restarts + demo data.
+# Run with: gradlew bootRun --args=--spring.profiles.active=local
+# Start fresh: stop the API and delete the api/.data folder.
+# Throwaway in-memory database instead: set KRIYVEN_LOCAL_DB_URL=jdbc:h2:mem:kriyven;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+spring:
+  datasource:
+    url: ${KRIYVEN_LOCAL_DB_URL:jdbc:h2:file:./.data/kriyven;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH}
+    username: sa
+    password: ""
+
+kriyven:
+  security:
+    jwt-secret: ${KRIYVEN_JWT_SECRET:local-development-secret-change-me-0123456789}
+  demo:
+    # Demo logins use a published password; set KRIYVEN_DEMO_SEED=false before sharing a tunnel link.
+    seed: ${KRIYVEN_DEMO_SEED:true}

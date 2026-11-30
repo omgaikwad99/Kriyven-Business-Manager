@@ -1,0 +1,47 @@
+# Local development stack: PostgreSQL + Kriyven (PWA + API in one container).
+#   cp infra/.env.example infra/.env   # then set KRIYVEN_JWT_SECRET
+#   docker compose -f infra/docker-compose.yml --env-file infra/.env up --build
+name: kriyven
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: kriyven
+      POSTGRES_USER: kriyven
+      POSTGRES_PASSWORD: ${KRIYVEN_DB_PASSWORD:-kriyven-local}
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kriyven -d kriyven"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    # Provider settings (email, SMS/WhatsApp, payments, OpenAI, …) come straight from infra/.env.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      KRIYVEN_DB_URL: jdbc:postgresql://db:5432/kriyven
+      KRIYVEN_DB_USER: kriyven
+      KRIYVEN_DB_PASSWORD: ${KRIYVEN_DB_PASSWORD:-kriyven-local}
+      KRIYVEN_JWT_SECRET: ${KRIYVEN_JWT_SECRET:?Set KRIYVEN_JWT_SECRET (32+ chars) in infra/.env}
+      KRIYVEN_DEMO_SEED: ${KRIYVEN_DEMO_SEED:-true}
+      KRIYVEN_AI_PROVIDER: ${KRIYVEN_AI_PROVIDER:-mock}
+      KRIYVEN_CORS_ORIGINS: ${KRIYVEN_CORS_ORIGINS:-http://localhost:5173}
+      KRIYVEN_PUBLIC_URL: ${KRIYVEN_PUBLIC_URL:-http://localhost:8080}
+    ports:
+      - "8080:8080"
+
+volumes:
+  db-data:

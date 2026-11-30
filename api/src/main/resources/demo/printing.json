@@ -1,0 +1,26 @@
+{
+  "businessName": "Shree Ganesh Print House (demo)",
+  "templateKey": "printing",
+  "owner": { "email": "owner@printing.demo", "displayName": "Asha Kulkarni" },
+  "members": [ { "email": "staff@printing.demo", "displayName": "Ravi (staff)", "role": "staff" } ],
+  "steps": [
+    { "create": "customer", "ref": "meera", "data": { "name": "Meera Textiles", "phone": "+91 98200 11111" } },
+    { "create": "customer", "ref": "sunrise", "data": { "name": "Sunrise School", "phone": "+91 98200 22222" } },
+    { "create": "job", "ref": "cards", "data": { "title": "Visiting cards - Meera Textiles", "customer": "$meera",
+      "product": "visitingCards", "paperType": "cardStock", "gsm": 300, "copies": 1000, "quotedAmount": 2500,
+      "paperCost": 600, "inkCost": 250, "laborCost": 400 } },
+    { "create": "job", "ref": "banner", "data": { "title": "Annual day flex banner", "customer": "$sunrise",
+      "product": "flexBanner", "paperType": "vinyl", "copies": 4, "quotedAmount": 4800, "paperCost": 1800,
+      "laborCost": 700, "dueDate": "2026-12-15" } },
+    { "create": "job", "data": { "title": "School diary covers", "customer": "$sunrise", "product": "other", "copies": 500 } },
+    { "transition": "cards", "entity": "job", "to": "quoted" },
+    { "transition": "cards", "entity": "job", "to": "advanceReceived", "comment": "Advance paid by UPI" },
+    { "create": "payment", "data": { "receiptNo": "R-1001", "job": "$cards", "amount": 1000, "mode": "upi", "paidOn": "2026-11-25" } },
+    { "transition": "banner", "entity": "job", "to": "quoted" },
+    { "item": "paper", "data": { "sku": "ART-130", "name": "Art paper 130 GSM", "unit": "ream", "category": "paper",
+      "lowStockThreshold": 5, "data": { "gsm": 130, "brand": "Demo Mills" } } },
+    { "move": "paper", "type": "RECEIPT", "quantity": "20", "reason": "Opening stock" },
+    { "item": "ink", "data": { "sku": "INK-CYAN", "name": "Cyan offset ink", "unit": "kg", "category": "ink", "lowStockThreshold": 2 } },
+    { "move": "ink", "type": "RECEIPT", "quantity": "3.5", "reason": "Opening stock" }
+  ]
+}

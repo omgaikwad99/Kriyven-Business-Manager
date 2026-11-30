@@ -1,0 +1,122 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+/**
+ * Full-stack business features against a running API (mock AI + mock payments + log messaging). Opt-in:
+ *   start the API on :8080 with the local profile, then  KRIYVEN_LIVE=1 npx playwright test e2e/live-business.spec.ts
+ */
+test.skip(!process.env.KRIYVEN_LIVE, 'Set KRIYVEN_LIVE=1 with the API running on :8080');
+
+interface Owner {
+  token: string;
+  businessId: string;
+}
+
+async function registerOwner(request: APIRequestContext): Promise<Owner> {
+  const res = await request.post('/api/auth/register', {
+    data: {
+      email: `owner-${Date.now()}-${Math.floor(Math.random() * 1000)}@example.test`,
+      password: 'live-test-pass-1', displayName: 'Live Owner', businessName: 'Asha Enterprises', templateKey: 'other',
+    },
+  });
+  expect(res.status()).toBe(201);
+  const body = await res.json();
+  return { token: body.token, businessId: body.business.id };
+}
+
+async function api(request: APIRequestContext, owner: Owner, method: 'post' | 'put', path: string, data: unknown) {
+  const res = await request[method](`/api/businesses/${owner.businessId}${path}`, {
+    data, headers: { Authorization: `Bearer ${owner.token}` },
+  });
+  expect(res.ok(), `${path}: ${await res.text()}`).toBeTruthy();
+  return res.json();
+}
+
+async function signIn(page: Page, owner: Owner, path: string) {
+  await page.addInitScript((token) => localStorage.setItem('kriyven.token', token), owner.token);
+  await page.goto(`/app/${owner.businessId}${path}`);
+}
+
+test('GST invoice → shared link → online payment updates the balance', async ({ page, request }) => {
+  const owner = await registerOwner(request);
+  await api(request, owner, 'put', '/profile', { legalName: 'Asha Enterprises', gstin: '27ABCDE1234F1Z0', upiId: 'asha@upi' });
+  await api(request, owner, 'post', '/entities/customer/records', { data: { name: 'Ravi Stores', phone: '9876543210' } });
+
+  await signIn(page, owner, '/invoices/new');
+  await page.getByLabel('Customer / supplier').selectOption({ label: 'Ravi Stores (Customer)' });
+  await page.getByLabel('Description').fill('Design work');
+  await page.getByLabel('Qty').fill('2');
+  await page.getByLabel('Rate (₹)').fill('1000');
+  await page.getByLabel('GST %').selectOption('18');
+  await page.getByRole('button', { name: 'Create invoice' }).click();
+
+  const doc = page.getByRole('article', { name: /Tax Invoice AE|Tax Invoice INV/ });
+  await expect(doc).toBeVisible();
+  await expect(doc.getByText('Rupees Two Thousand Three Hundred Sixty Only')).toBeVisible();
+  await expect(doc.getByText('CGST')).toBeVisible();
+  await expect(doc.locator('.upi img')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Create payment link' }).click();
+  const payHref = await page.getByRole('link', { name: 'Pay online' }).getAttribute('href');
+  const payPath = new URL(payHref!).pathname;
+  await page.goto(payPath);
+  await expect(page.getByText('₹2,360.00')).toBeVisible();
+  await page.getByRole('button', { name: 'Pay now' }).click();
+  await expect(page.getByText('Payment received. Thank you!')).toBeVisible();
+
+  await page.goBack();
+  await page.reload();
+  const paidDoc = page.getByRole('article');
+  await expect(paidDoc.getByText('Paid', { exact: true })).toBeVisible();
+  await expect(paidDoc.getByText('₹0.00')).toBeVisible();
+  // Nothing is due any more, so the UPI QR is no longer shown.
+  await expect(paidDoc.locator('.upi img')).toHaveCount(0);
+});
+
+test('photo of a bill becomes stock after review; assistant and voice entry use the same data', async ({ page, request }) => {
+  const owner = await registerOwner(request);
+  await api(request, owner, 'post', '/items', { sku: 'SUG-1', name: 'Sugar', unit: 'pcs', lowStockThreshold: 20 });
+
+  await signIn(page, owner, '/purchases');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'bill.txt', mimeType: 'text/plain',
+    buffer: Buffer.from('Supplier: Shree Traders\nInvoice: ST-77\nDate: 2025-12-01\n10 pcs Sugar @ 42\n5 pcs Tea pack @ 120\nTotal: 1020\n'),
+  });
+  await expect(page.getByRole('heading', { name: 'Check and confirm' })).toBeVisible();
+  await expect(page.getByLabel('Supplier', { exact: true })).toHaveValue('Shree Traders');
+  await page.getByRole('button', { name: 'Add to stock' }).click();
+  await expect(page.getByText('Added to stock: 2 lines, total ₹1020.')).toBeVisible();
+
+  await page.goto(`/app/${owner.businessId}/inventory`);
+  await expect(page.getByRole('row', { name: /Sugar/ })).toContainText('10');
+  await expect(page.getByRole('row', { name: /Tea pack/ })).toContainText('5');
+
+  await page.goto(`/app/${owner.businessId}/assistant`);
+  await page.getByRole('button', { name: 'What are my dues this month?' }).click();
+  await expect(page.getByText(/You owe Rs 1020 to suppliers \(Shree Traders Rs 1020\)/)).toBeVisible();
+
+  await page.goto(`/app/${owner.businessId}/money`);
+  await page.getByRole('textbox', { name: /received 10 kg sugar/ }).fill('paid 300 for rent');
+  await page.getByRole('button', { name: 'Understand' }).click();
+  await expect(page.getByText('Expense: ₹300 · rent')).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Rent' })).toBeVisible();
+});
+
+test('entries made offline are kept on the device and synced when back online', async ({ page, request, context }) => {
+  const owner = await registerOwner(request);
+  await signIn(page, owner, '/money');
+  await expect(page.getByRole('heading', { name: 'Record money' })).toBeVisible();
+
+  await context.setOffline(true);
+  await page.getByLabel('Amount (₹)').fill('250');
+  await page.getByLabel('Category').selectOption({ label: 'Rent' });
+  await page.getByRole('button', { name: 'Save', exact: true }).last().click();
+  await expect(page.getByText('Saved on this device. It will be sent automatically when you are back online.')).toBeVisible();
+  await expect(page.getByText('1 change(s) waiting to sync')).toBeVisible();
+
+  await context.setOffline(false);
+  await expect(page.getByText('1 change(s) waiting to sync')).toHaveCount(0, { timeout: 15_000 });
+  await page.reload();
+  await expect(page.getByRole('cell', { name: '₹250.00' })).toBeVisible();
+});

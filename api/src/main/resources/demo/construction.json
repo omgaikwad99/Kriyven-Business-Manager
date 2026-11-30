@@ -1,0 +1,25 @@
+{
+  "businessName": "Patil Constructions (demo)",
+  "templateKey": "construction",
+  "owner": { "email": "owner@builder.demo", "displayName": "Vikram Patil" },
+  "members": [ { "email": "supervisor@builder.demo", "displayName": "Suresh (site supervisor)", "role": "supervisor" } ],
+  "steps": [
+    { "create": "buyer", "ref": "buyer", "data": { "name": "Deshmukh family", "phone": "+91 98220 33333" } },
+    { "create": "project", "ref": "project", "data": { "name": "Deshmukh bungalow, Baner", "buyer": "$buyer",
+      "budget": 2500000, "contractValue": 3200000, "startDate": "2026-09-01", "targetDate": "2027-06-30" } },
+    { "transition": "project", "entity": "project", "to": "inProgress" },
+    { "create": "contractor", "ref": "electrician", "data": { "name": "Shinde Electricals", "trade": "electrical", "agreedAmount": 180000 } },
+    { "create": "contractorPayment", "data": { "refNo": "CP-01", "contractor": "$electrician", "project": "$project",
+      "amount": 60000, "paidOn": "2026-10-15" } },
+    { "create": "siteExpense", "data": { "description": "JCB hire - foundation", "project": "$project", "category": "equipment",
+      "amount": 42000, "spentOn": "2026-09-05" } },
+    { "create": "customerInstallment", "data": { "refNo": "INST-1", "project": "$project", "amount": 800000,
+      "receivedOn": "2026-09-01", "mode": "bank" } },
+    { "create": "milestone", "data": { "name": "Plinth complete", "project": "$project", "dueDate": "2026-11-30", "installmentDue": 600000 } },
+    { "item": "cement", "data": { "sku": "CEM-OPC53", "name": "OPC 53 cement", "unit": "bag", "category": "cement", "lowStockThreshold": 50 } },
+    { "move": "cement", "type": "RECEIPT", "quantity": "200", "reason": "Supplier delivery" },
+    { "create": "materialUsage", "ref": "usage", "data": { "description": "Cement for plinth", "project": "$project",
+      "material": "$cement", "quantity": 120, "cost": 49200 } },
+    { "move": "cement", "type": "ISSUE", "quantity": "120", "reason": "Plinth", "record": "usage" }
+  ]
+}
