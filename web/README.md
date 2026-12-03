@@ -22,6 +22,15 @@ Full-stack e2e against a running API (not mocked):
 $env:KRIYVEN_LIVE = '1'; npx playwright test e2e/live-api.spec.ts
 ```
 
+To run the browser tests against the PWA served by your local Docker stack, run these commands
+from `web/` after Compose starts. The live tests create fictional accounts and records in the local database.
+
+```powershell
+$env:KRIYVEN_E2E_BASE_URL = 'http://localhost:8080'
+$env:KRIYVEN_LIVE = '1'
+npm run test:e2e
+```
+
 ## Structure
 
 | Path | Purpose |

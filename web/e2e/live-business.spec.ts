@@ -36,6 +36,19 @@ async function signIn(page: Page, owner: Owner, path: string) {
   await page.goto(`/app/${owner.businessId}${path}`);
 }
 
+test('an owner can add a second business from the workspace switcher', async ({ page, request }) => {
+  const owner = await registerOwner(request);
+  await signIn(page, owner, '');
+  const switcher = page.getByRole('combobox', { name: 'Business', exact: true });
+  await switcher.selectOption({ label: 'Create a business' });
+  await expect(page.getByRole('link', { name: 'Asha Enterprises' })).toBeVisible();
+  await page.getByLabel('Business name').fill('Second workshop');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(switcher.locator('option:checked')).toHaveText('Second workshop');
+  await switcher.selectOption({ label: 'Asha Enterprises' });
+  await expect(switcher).toHaveValue(owner.businessId);
+});
+
 test('GST invoice → shared link → online payment updates the balance', async ({ page, request }) => {
   const owner = await registerOwner(request);
   await api(request, owner, 'put', '/profile', { legalName: 'Asha Enterprises', gstin: '27ABCDE1234F1Z0', upiId: 'asha@upi' });

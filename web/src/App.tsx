@@ -55,6 +55,7 @@ export function AppRoutes() {
       <Route path="/billing/mock-checkout/:subscriptionId" element={<MockCheckoutPage />} />
       <Route path="/platform" element={<PlatformPage />} />
       <Route path="/app" element={<BusinessesPage />} />
+      <Route path="/app/businesses" element={<BusinessesPage autoOpenSingle={false} />} />
       <Route path="/app/:businessId/*" element={<LiveWorkspace />} />
       <Route path="*" element={<NotFound />} />
     </Routes>

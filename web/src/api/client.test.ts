@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   apiRequest,
+  apiUpload,
   ApiError,
   mapFieldErrors,
   parseErrorResponse,
@@ -44,6 +45,18 @@ describe('API client', () => {
     expect(tokenStore.get()).toBeNull();
     expect(onUnauthorized).toHaveBeenCalled();
     window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  });
+
+  it.each(['JSON', 'upload'])('preserves a newer login after a delayed %s 401', async (kind) => {
+    tokenStore.set('previous-session');
+    let finish!: (response: Response) => void;
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { finish = resolve; }));
+    const request = kind === 'JSON' ? apiRequest('/auth/me') :
+      apiUpload('/documents', { part: 'file', blob: new Blob(['test']), fileName: 'test.txt' });
+    tokenStore.set('new-session');
+    finish(new Response('{}', { status: 401 }));
+    await expect(request).rejects.toMatchObject({ status: 401 });
+    expect(tokenStore.get()).toBe('new-session');
   });
 
   it('maps server error paths onto form fields', () => {

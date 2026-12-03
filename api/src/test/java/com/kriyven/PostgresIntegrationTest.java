@@ -2,6 +2,7 @@ package com.kriyven;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -19,6 +20,30 @@ class PostgresIntegrationTest extends ApiTestSupport {
     @Container
     @ServiceConnection
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Test
+    void partialPaymentAppearsInPartyBalancesAndAssistantDues() throws Exception {
+        Session owner = register("printing");
+        String customer = createId(owner, "customer", Map.of("name", "Sample Stationery"));
+        Response invoice = post(base(owner) + "/invoices", owner, Map.of("buyer", Map.of("partyRecordId", customer),
+                "lines", List.of(Map.of("description", "Print run", "quantity", 2, "unitPrice", 125))));
+        assertThat(invoice.status()).isEqualTo(201);
+        Response payment = post(base(owner) + "/money/entries", owner, Map.of("kind", "PAYMENT_IN",
+                "invoiceId", invoice.at("/id").asText(), "partyRecordId", customer, "amount", 100, "mode", "upi"));
+        assertThat(payment.status()).isEqualTo(201);
+
+        Response parties = get(base(owner) + "/money/parties", owner);
+        assertThat(parties.status()).isEqualTo(200);
+        assertThat(parties.body()).hasSize(1);
+        assertThat(parties.at("/0/partyRecordId").asText()).isEqualTo(customer);
+        assertThat(parties.at("/0/receivable").decimalValue()).isEqualByComparingTo("150");
+        assertThat(get(base(owner) + "/money/summary", owner).at("/totalReceivable").decimalValue())
+                .isEqualByComparingTo("150");
+        Response answer = post(base(owner) + "/ai/assistant", owner,
+                Map.of("question", "What are my dues this month?", "language", "en"));
+        assertThat(answer.status()).isEqualTo(200);
+        assertThat(answer.at("/answer").asText()).contains("Sample Stationery Rs 150");
+    }
 
     @Test
     void migrationsAndCoreFlowsWorkOnPostgres() throws Exception {

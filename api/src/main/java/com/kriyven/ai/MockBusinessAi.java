@@ -258,7 +258,7 @@ final class MockBusinessAi {
         String q = withDevanagariHints(question.toLowerCase(Locale.ROOT));
         ObjectNode args = mapper.createObjectNode();
         String tool;
-        if (q.matches(".*\\b(low stock|reorder|running out|kam stock|khatam|stock low|out of stock)\\b.*")) {
+        if (q.matches(".*\\b(low (?:on )?stock|reorder|running out|kam stock|khatam|stock low|out of stock)\\b.*")) {
             tool = "get_low_stock";
         } else if (q.matches(".*\\b(dues?|owe|owes|outstanding|receivable|payable|udhaar|udhar|baki|baaki|pending payments?|collect)\\b.*")) {
             tool = "get_dues";

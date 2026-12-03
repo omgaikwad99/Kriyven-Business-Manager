@@ -64,6 +64,7 @@ export function WorkspaceLayout() {
               {(businesses.length ? businesses : [{ id: workspace.business.id, name: workspace.business.name }]).map((b) => (
                 <option key={b.id} value={b.id}>{b.name}</option>
               ))}
+              <option value="businesses">{t('app.createBusiness')}</option>
             </select>
           </label>
         )}

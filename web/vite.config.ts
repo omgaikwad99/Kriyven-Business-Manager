@@ -43,7 +43,7 @@ export default defineConfig({
         },
         workbox: {
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/(?:api|actuator|v3\/api-docs|swagger-ui)(?:[/?]|$)/, /^\/swagger-ui\.html(?:[?]|$)/],
           globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
           // Offline reading: API GETs are network-first, falling back to the last copy seen on this device.
           // The cache is deleted on logout (src/offline/runtime.ts); writes go through the offline queue instead.

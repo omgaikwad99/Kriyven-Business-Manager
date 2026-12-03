@@ -39,9 +39,9 @@ services:
       KRIYVEN_DEMO_SEED: ${KRIYVEN_DEMO_SEED:-true}
       KRIYVEN_AI_PROVIDER: ${KRIYVEN_AI_PROVIDER:-mock}
       KRIYVEN_CORS_ORIGINS: ${KRIYVEN_CORS_ORIGINS:-http://localhost:5173}
-      KRIYVEN_PUBLIC_URL: ${KRIYVEN_PUBLIC_URL:-http://localhost:8080}
+      KRIYVEN_PUBLIC_URL: ${KRIYVEN_PUBLIC_URL:-http://localhost:${KRIYVEN_APP_PORT:-8080}}
     ports:
-      - "8080:8080"
+      - "${KRIYVEN_APP_PORT:-8080}:8080"
 
 volumes:
   db-data:

@@ -51,7 +51,7 @@ export function WorkspaceProvider({
       <main className="page narrow">
         <h1>{t('app.workspaceError')}</h1>
         <ErrorMessage error={error} />
-        <a href="/app">{t('app.backToBusinesses')}</a>
+        <a href="/app/businesses">{t('app.backToBusinesses')}</a>
       </main>
     );
   }

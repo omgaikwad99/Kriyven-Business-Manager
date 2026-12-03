@@ -70,7 +70,8 @@ export class DemoDataSource implements DataSource {
       for (const [k, v] of Object.entries(r.data)) {
         data[k] = typeof v === 'string' && v.startsWith('$') && refs.has(v.slice(1)) ? refs.get(v.slice(1)) : v;
       }
-      const stored = this.store(r.entity, data, r.stage);
+      const seededAt = new Date(Date.now() - (1000 - this.seq) * 60_000).toISOString();
+      const stored = this.store(r.entity, data, r.stage, seededAt);
       if (r.ref) refs.set(r.ref, stored.id);
     }
     for (const i of seed.items ?? []) {
@@ -86,8 +87,7 @@ export class DemoDataSource implements DataSource {
     return `demo-${this.seq.toString().padStart(6, '0')}`;
   }
 
-  private store(entity: string, data: Record<string, unknown>, stage?: string): StoredRecord {
-    const now = new Date(Date.now() - (1000 - this.seq) * 60_000).toISOString();
+  private store(entity: string, data: Record<string, unknown>, stage?: string, now = new Date().toISOString()): StoredRecord {
     const r: StoredRecord = { id: this.id(), entity, stage: stage ?? entityWorkflow(this.config, entity)?.initialStage ?? null,
       data, version: 1, createdAt: now, updatedAt: now };
     this.records.push(r);
@@ -408,6 +408,13 @@ export class DemoDataSource implements DataSource {
     const previous = this.movementKeys.get(idempotencyKey);
     if (previous) return previous;
     const item = await this.getItem(body.itemId);
+    const unit = this.config.units?.find((u) => u.code === item.unit);
+    const decimals = unit ? unit.decimals ?? 2 : 4;
+    if (!Number.isFinite(body.quantity) || Number(body.quantity.toFixed(decimals)) !== body.quantity) {
+      throw new ApiError(422, 'VALIDATION_FAILED', 'Invalid stock quantity', [
+        { path: 'quantity', message: `unit '${item.unit}' allows at most ${decimals} decimal places` },
+      ]);
+    }
     const delta = body.type === 'ISSUE' ? -body.quantity : body.quantity;
     if (item.balance + delta < 0 && !this.config.inventory?.allowNegativeStock) {
       throw new ApiError(422, 'INSUFFICIENT_STOCK', `Only ${item.balance} ${item.unit} in stock`);

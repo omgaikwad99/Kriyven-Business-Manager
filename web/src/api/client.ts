@@ -197,13 +197,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new ApiError(0, 'NETWORK_ERROR', 'Network error – please check your connection and try again.');
   }
 
-  return handleResponse<T>(res, !!token);
+  return handleResponse<T>(res, token);
 }
 
-async function handleResponse<T>(res: Response, hadToken: boolean): Promise<T> {
+async function handleResponse<T>(res: Response, requestToken: string | null): Promise<T> {
   if (!res.ok) {
     const error = await parseErrorResponse(res);
-    if (res.status === 401 && hadToken) {
+    if (res.status === 401 && requestToken && requestToken === tokenStore.get()) {
       tokenStore.clear();
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
     }
@@ -238,7 +238,7 @@ export async function apiUpload<T>(
     if (offline) return queueOffline(write());
     throw new ApiError(0, 'NETWORK_ERROR', 'Network error – please check your connection and try again.');
   }
-  return handleResponse<T>(res, !!token);
+  return handleResponse<T>(res, token);
 }
 
 /** Maps problem `errors[].path` (e.g. `data.price`, `price`) onto known field keys. */

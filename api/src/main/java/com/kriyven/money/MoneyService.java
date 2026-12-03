@@ -265,14 +265,14 @@ public class MoneyService {
 
     public List<PartyBalance> balances(UUID businessId) {
         return jdbc.sql("""
-                        select party_key, max(party_record_id) as party_record_id, max(party_name) as party_name,
+                        select party_key, party_record_id, max(party_name) as party_name,
                           coalesce(sum(case when kind = 'INVOICE' then amount end), 0) as invoiced,
                           coalesce(sum(case when kind = 'PAYMENT_IN' then amount end), 0) as received,
                           coalesce(sum(case when kind = 'BILL' then amount end), 0) as billed,
                           coalesce(sum(case when kind = 'PAYMENT_OUT' then amount end), 0) as paid
                         from money_entries
                         where business_id = ? and voided = false and party_key is not null
-                        group by party_key""")
+                        group by party_key, party_record_id""")
                 .param(businessId)
                 .query((rs, i) -> {
                     BigDecimal invoiced = rs.getBigDecimal("invoiced");

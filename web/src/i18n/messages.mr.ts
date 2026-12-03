@@ -2,6 +2,7 @@ import type { MessageKey } from './messages.en';
 
 /** Marathi. Keys not listed fall back to English. */
 export const mr: Partial<Record<MessageKey, string>> = {
+  'module.money': 'पैसे',
   'app.tagline': 'तुमच्या पद्धतीने जुळवून घेणारे व्यवसाय सॉफ्टवेअर',
   'app.switchBusiness': 'व्यवसाय',
   'app.dashboards': 'डॅशबोर्ड',

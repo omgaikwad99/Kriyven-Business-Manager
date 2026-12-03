@@ -52,7 +52,7 @@ export function ConfigSummary({ config }: { config: BusinessConfig }) {
       {!!config.modules?.length && (
         <p>
           <strong>{t('config.modules')}:</strong>{' '}
-          {config.modules.map((m) => t(`module.${m}` as MessageKey)).join(', ')}
+            {config.modules.map((m) => t(`module.${m}`)).join(', ')}
         </p>
       )}
     </div>

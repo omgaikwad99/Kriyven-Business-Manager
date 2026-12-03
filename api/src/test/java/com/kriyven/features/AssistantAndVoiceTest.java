@@ -37,6 +37,7 @@ class AssistantAndVoiceTest extends FeatureTestSupport {
         assertThat(dues.at("/facts")).hasSize(1);
 
         assertThat(ask(owner, "Which items are running out? low stock").at("/answer").asText()).contains("Sugar (3 pcs");
+        assertThat(ask(owner, "Which items are low on stock?").at("/toolsUsed/0").asText()).isEqualTo("get_low_stock");
         assertThat(ask(owner, "How much did we spend this month?").at("/answer").asText()).contains("money out Rs 900");
         assertThat(ask(owner, "How many customers do we have?").at("/answer").asText()).contains("1 Customer");
         assertThat(ask(owner, "kitna sugar bacha hai").at("/answer").asText()).contains("Sugar: 3 pcs");

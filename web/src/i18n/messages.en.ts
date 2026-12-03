@@ -240,6 +240,7 @@ export const en = {
 
   'module.records': 'Records',
   'module.inventory': 'Inventory',
+  'module.money': 'Money',
   'module.approvals': 'Approvals',
   'module.automations': 'Automations',
   'module.dashboards': 'Dashboards',

@@ -24,18 +24,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionExpired, setSessionExpired] = useState(false);
 
   const refreshMe = useCallback(async () => {
-    if (!tokenStore.get()) {
+    const requestToken = tokenStore.get();
+    if (!requestToken) {
       setMe(null);
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      setMe(await publicApi.me());
+      const profile = await publicApi.me();
+      if (tokenStore.get() === requestToken) setMe(profile);
     } catch {
-      setMe(null);
+      if (tokenStore.get() === requestToken) setMe(null);
     } finally {
-      setLoading(false);
+      if (tokenStore.get() === requestToken) setLoading(false);
     }
   }, []);
 

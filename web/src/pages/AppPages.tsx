@@ -11,27 +11,33 @@ import { WorkspaceProvider } from '../workspace/WorkspaceContext';
 import { WorkspaceRoutes } from '../workspace/WorkspaceRoutes';
 
 /** /app — pick a business (or jump straight in when there is only one). */
-export function BusinessesPage() {
+export function BusinessesPage({ autoOpenSingle = true }: { autoOpenSingle?: boolean }) {
   const { t } = useI18n();
   const auth = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState<unknown>();
   const list = useAsync(() => (auth.token ? publicApi.listBusinesses() : Promise.resolve([])), [auth.token]);
 
   useEffect(() => {
-    if (list.data?.length === 1) navigate(`/app/${list.data[0].id}`, { replace: true });
-  }, [list.data, navigate]);
+    if (autoOpenSingle && list.data?.length === 1) navigate(`/app/${list.data[0].id}`, { replace: true });
+  }, [autoOpenSingle, list.data, navigate]);
 
   if (!auth.token) return <Navigate to="/login" replace />;
 
   async function create(e: FormEvent) {
     e.preventDefault();
+    if (creating || !name.trim()) return;
+    setCreating(true);
+    setError(undefined);
     try {
       const b = await publicApi.createBusiness(name.trim(), 'other');
       navigate(`/app/${b.id}`);
     } catch (err) {
       setError(err);
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -51,7 +57,7 @@ export function BusinessesPage() {
           <h2>{t('app.createBusiness')}</h2>
           <label htmlFor="nb-name">{t('app.businessName')}</label>
           <input id="nb-name" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-          <div className="actions"><button type="submit" className="primary" disabled={!name.trim()}>{t('common.create')}</button></div>
+          <div className="actions"><button type="submit" className="primary" disabled={creating || !name.trim()}>{t('common.create')}</button></div>
         </form>
       </main>
     </>
