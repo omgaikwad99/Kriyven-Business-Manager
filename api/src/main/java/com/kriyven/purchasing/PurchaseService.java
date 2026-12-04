@@ -248,6 +248,14 @@ public class PurchaseService {
         }
         total = MoneyService.money(total.max(BigDecimal.ZERO));
         BigDecimal paid = in.paidAmount() == null ? BigDecimal.ZERO : in.paidAmount();
+        if (paid.signum() > 0 && !ctx.config().moduleEnabled("money")) {
+            errors.add(new FieldIssue("paidAmount", "enable the money module to record a payment"));
+        } else if (paid.signum() > 0) {
+            ctx.requireMoney("record");
+        }
+        if (paid.stripTrailingZeros().scale() > 2) {
+            errors.add(new FieldIssue("paidAmount", "must have at most 2 decimals"));
+        }
         if (paid.signum() < 0 || paid.compareTo(total) > 0) {
             errors.add(new FieldIssue("paidAmount", "must be between 0 and the total"));
         }

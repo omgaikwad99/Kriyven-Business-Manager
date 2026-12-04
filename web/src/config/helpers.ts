@@ -16,6 +16,25 @@ export function findEntity(config: BusinessConfig, key: string | undefined): Ent
   return key ? config.entities.find((e) => e.key === key) : undefined;
 }
 
+/** Prefill a child receipt from its configured parent rollup, including related parties or projects. */
+export function receiptDefaults(parent: RecordDto, parentEntity: EntityDef, child: EntityDef, today: string) {
+  const payment = parent.payment === undefined ? parentEntity.payment : parent.payment;
+  const rollup = parentEntity.fields.find(f => f.key === payment?.received)?.rollup;
+  if (!payment || !rollup?.field || rollup.entity !== child.key) return undefined;
+  const data: Record<string, unknown> = { [rollup.via]: parent.id };
+  const balance = Number(parent.data[payment.balance]);
+  if (balance > 0) data[rollup.field] = balance;
+  const date = child.fields.find(f => f.type === 'date');
+  if (date) data[date.key] = today;
+  for (const field of child.fields.filter(f => f.type === 'reference' && f.key !== rollup.via)) {
+    const matches = parentEntity.fields.filter(f => f.type === 'reference' && f.target === field.target);
+    const uniqueTarget = matches.length === 1 && child.fields.filter(f => f.type === 'reference' && f.target === field.target).length === 1;
+    const shared = matches.find(f => f.key === field.key) ?? (uniqueTarget ? matches[0] : undefined);
+    if (shared && parent.data[shared.key]) data[field.key] = parent.data[shared.key];
+  }
+  return { data, via: rollup.via };
+}
+
 export function findWorkflow(config: BusinessConfig, key: string | undefined): WorkflowDef | undefined {
   return key ? config.workflows?.find((w) => w.key === key) : undefined;
 }
@@ -76,7 +95,7 @@ export function isMoneyField(config: BusinessConfig, entityKey: string, fieldKey
 }
 
 const moneyFormatter = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
-const numberFormatter = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
+const numberFormatter = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 6 });
 
 export function formatMoney(value: unknown): string {
   const n = typeof value === 'number' ? value : Number(value);

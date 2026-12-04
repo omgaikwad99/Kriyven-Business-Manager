@@ -326,6 +326,13 @@ public class ConfigValidator {
                     err(p + ".fields", "at most 80 fields are allowed");
                 }
                 fields(p + ".fields", e.fields(), e);
+                var payment = e.payment();
+                if (payment != null && (e.field(payment.total()).filter(f -> "money".equals(f.type())).isEmpty()
+                        || e.field(payment.received()).filter(f -> "money".equals(f.type())
+                            || f.rollup() != null && "sum".equals(f.rollup().fn())).isEmpty()
+                        || e.field(payment.balance()).filter(f -> "computed".equals(f.type())).isEmpty())) {
+                    err(p + ".payment", "choose a money total, received amount or sum rollup, and computed balance");
+                }
                 if (e.titleField() == null) {
                     err(p + ".titleField", "is required");
                 } else {
@@ -587,6 +594,9 @@ public class ConfigValidator {
                         err(sp + ".key", "duplicate stage");
                     }
                     text(sp + ".label", s.label(), 60, true);
+                    if (s.action() != null && !Set.of("deliver", "settle", "none").contains(s.action())) {
+                        err(sp + ".action", "must be deliver, settle or none");
+                    }
                     if (s.color() != null && !COLOR.matcher(s.color()).matches()) {
                         err(sp + ".color", "must be a color name or #RRGGBB");
                     }

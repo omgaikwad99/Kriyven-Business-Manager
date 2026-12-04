@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import type { BusinessConfig, WidgetData } from '../api/types';
-import { findEntity, formatMoney, formatNumber, isMoneyField, stageLabel } from '../config/helpers';
-import type { WidgetDef } from '../api/types';
+import { formulaFields } from '../config/formula';
+import type { BusinessConfig, WidgetData, WidgetDef, WorkspacePermissions } from '../api/types';
+import { canEntity, findEntity, formatMoney, formatNumber, isMoneyField, stageLabel } from '../config/helpers';
 import { useI18n } from '../i18n/I18nContext';
 
 /** Renders one dashboard widget by type. The widget definition comes from configuration. */
@@ -10,11 +10,13 @@ export function WidgetView({
   def,
   config,
   base,
+  permissions,
 }: {
   widget: WidgetData;
   def?: WidgetDef;
   config: BusinessConfig;
   base?: string;
+  permissions?: WorkspacePermissions;
 }) {
   const { t } = useI18n();
   const money = !!def?.entity && !!def.field && isMoneyField(config, def.entity, def.field);
@@ -30,10 +32,13 @@ export function WidgetView({
     case 'groupCount':
     case 'groupSum': {
       const groups = widget.groups ?? [];
+      const empty = widget.type === 'groupCount' ? groups.filter((g) => g.value === 0) : [];
+      const visible = widget.type === 'groupCount' ? groups.filter((g) => g.value !== 0) : groups;
       const max = Math.max(1, ...groups.map((g) => Number(g.value) || 0));
       body = groups.length ? (
+        <>
         <ul className="bars">
-          {groups.map((g) => (
+          {visible.map((g) => (
             <li key={g.key}>
               <span className="bar-label">{g.label}</span>
               <span className="bar" style={{ width: `${(100 * (Number(g.value) || 0)) / max}%` }} aria-hidden="true" />
@@ -41,6 +46,11 @@ export function WidgetView({
             </li>
           ))}
         </ul>
+        {empty.length > 0 && <details className="muted small">
+          <summary>{t('workspace.emptyGroups', { count: empty.length })}</summary>
+          <p>{empty.map((g) => g.label).join(', ')}</p>
+        </details>}
+        </>
       ) : (
         <p className="muted">{t('widget.noData')}</p>
       );
@@ -80,12 +90,22 @@ export function WidgetView({
     default:
       body = null;
   }
-  const entityLabel = def?.entity ? findEntity(config, def.entity)?.pluralLabel : undefined;
+  const entity = def?.entity ? findEntity(config, def.entity) : undefined;
+  const field = entity?.fields.find((f) => f.key === def?.field);
+  const formula = field?.formula?.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g,
+    (key) => entity?.fields.find((f) => f.key === key)?.label ?? key);
+  const inputs = field?.formula ? formulaFields(field.formula) : [];
+  const sources = new Set(entity?.fields.filter((f) => inputs.includes(f.key) && f.rollup).map((f) => f.rollup!.entity));
   return (
     <section className={`card widget widget-${widget.type}`} aria-label={widget.label}>
       <h3>{widget.label}</h3>
-      {entityLabel && <p className="muted small">{entityLabel}</p>}
       {body}
+      {formula && <p className="muted small">{formula}</p>}
+      {entity && base && permissions && canEntity(permissions, entity.key, 'read') && <div className="widget-links">
+        <Link to={`${base}/e/${entity.key}`}>{entity.pluralLabel}</Link>
+        {config.entities.filter((e) => sources.has(e.key) && e.key !== entity.key && canEntity(permissions, e.key, 'read')).map((e) =>
+          <Link key={e.key} to={`${base}/e/${e.key}`}>{e.pluralLabel}</Link>)}
+      </div>}
     </section>
   );
 }

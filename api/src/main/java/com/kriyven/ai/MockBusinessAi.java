@@ -48,7 +48,7 @@ final class MockBusinessAi {
     private static final Pattern HI_GOT = Pattern.compile("^(.+?)\\s+se\\s+" + CURRENCY + "?\\s*" + AMOUNT + "\\s*" + CURRENCY
             + "?\\s*(?:mile|mila|liye|liya|aaye|aaya)$");
     private static final Pattern STOCK_IN = Pattern.compile(
-            "^(?:received|got|bought|purchased|added|stock in|aaya|aaye|aayi|mila|kharida|kharide)\\s+" + AMOUNT + "\\s+(.+)$");
+            "^(?:received|got|bought|purchased|add|added|stock in|aaya|aaye|aayi|mila|kharida|kharide)\\s+" + AMOUNT + "\\s+(.+)$");
     private static final Pattern STOCK_OUT = Pattern.compile(
             "^(?:used|issued|sold|consumed|took|stock out|gaya|gaye|becha|beche|lagaya|lagaye)\\s+" + AMOUNT + "\\s+(.+)$");
     private static final Pattern NEW_RECORD = Pattern.compile("^(?:new|add|create|naya|nayi|naye)\\s+(.+)$");
@@ -210,9 +210,10 @@ final class MockBusinessAi {
         String item = rest;
         if (parts.length == 2) {
             String word = parts[0];
-            boolean known = UNIT_WORDS.contains(word) || ctx.units().stream().anyMatch(u -> u.equalsIgnoreCase(word));
-            if (known) {
-                unit = word;
+            String configured = ctx.units().stream().filter(u -> u.equalsIgnoreCase(word)).findFirst()
+                    .orElseGet(() -> ctx.units().stream().filter(u -> (u + "s").equalsIgnoreCase(word)).findFirst().orElse(null));
+            if (configured != null || UNIT_WORDS.contains(word)) {
+                unit = configured != null ? configured : word;
                 item = parts[1];
             }
         }

@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/businesses/{businessId}")
 public class InventoryController {
 
-    public record CreateItemRequest(@NotBlank @Size(max = 60) String sku, @NotBlank @Size(max = 160) String name,
+    public record CreateItemRequest(@Size(max = 60) String sku, @NotBlank @Size(max = 160) String name,
                                     @NotBlank @Size(max = 40) String unit, @Size(max = 40) String category,
                                     BigDecimal lowStockThreshold, JsonNode data, @Size(max = 64) String barcode) {
     }
@@ -40,7 +40,7 @@ public class InventoryController {
     }
 
     public record MovementRequest(@NotNull UUID itemId, @NotBlank String type, @NotNull BigDecimal quantity,
-                                  @Size(max = 300) String reason, UUID recordId) {
+                                  @Size(max = 300) String reason, UUID recordId, BigDecimal expectedBalance) {
     }
 
     private final TenantAccess access;
@@ -82,7 +82,7 @@ public class InventoryController {
     public MovementResult move(@PathVariable UUID businessId, @Valid @RequestBody MovementRequest r,
                                @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
         return inventory.move(access.require(businessId),
-                new MoveInput(r.itemId(), r.type(), r.quantity(), r.reason(), r.recordId()), idempotencyKey);
+                new MoveInput(r.itemId(), r.type(), r.quantity(), r.reason(), r.recordId(), r.expectedBalance()), idempotencyKey);
     }
 
     @GetMapping("/stock/movements")

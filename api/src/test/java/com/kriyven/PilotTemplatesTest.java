@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpMethod;
 
 /** The pilot "definition of done" scenarios, driven through the API using the shipped templates. */
@@ -44,8 +46,33 @@ class PilotTemplatesTest extends ApiTestSupport {
         assertThat(transition(owner, "job", job, "printing").status()).isEqualTo(200);
 
         createId(owner, "payment", Map.of("receiptNo", "R-1", "job", job, "amount", 1000, "paidOn", "2026-11-20"));
-        Response delivered = transition(owner, "job", job, "delivered");
+        String item = post(base(owner) + "/items", owner, Map.of("sku", "P1", "name", "Art paper", "unit", "ream"))
+                .at("/id").asText();
+        post(base(owner) + "/stock/movements", owner, Map.of("type", "RECEIPT", "itemId", item, "quantity", 3));
+        String advance = records(owner, "job") + "/" + job + "/transitions";
+        assertThat(transition(owner, "job", job, "delivered").status()).isEqualTo(422);
+        assertThat(post(advance, owner, Map.of("to", "delivered", "materials", Map.of(item, 4))).status()).isEqualTo(422);
+        String ink = post(base(owner) + "/items", owner, Map.of("name", "Ink", "unit", "kg")).at("/id").asText();
+        String moves = base(owner) + "/stock/movements";
+        post(moves, owner, Map.of("type", "RECEIPT", "itemId", ink, "quantity", 1));
+        // Three sheets from a 500-sheet ream and one milligram from a kilogram.
+        Map<String, Object> delivery = Map.of("to", "delivered", "materials", Map.of(item, 0.006, ink, 0.000001));
+        Response delivered = post(advance, owner, delivery);
         assertThat(delivered.at("/record/stage").asText()).isEqualTo("delivered");
+        assertThat(post(advance, owner, delivery).status()).isEqualTo(422);
+        assertThat(get(base(owner) + "/items/" + item, owner).at("/balance").decimalValue()).isEqualByComparingTo("2.994");
+        assertThat(get(base(owner) + "/items/" + ink, owner).at("/balance").decimalValue()).isEqualByComparingTo("0.999999");
+        assertThat(post(moves, owner, Map.of("type", "COUNT", "itemId", ink, "quantity", 0, "expectedBalance", 1)).status())
+                .isEqualTo(409);
+        var count = Map.of("type", "COUNT", "itemId", ink, "quantity", 0, "expectedBalance", 0.999999);
+        var headers = Map.of("Idempotency-Key", "ink-stocktake");
+        Response counted = call(HttpMethod.POST, moves, owner.token(), count, headers);
+        assertThat(counted.at("/movement/quantity").decimalValue()).isEqualByComparingTo("-0.999999");
+        post(moves, owner, Map.of("type", "RECEIPT", "itemId", ink, "quantity", 2));
+        Response retry = call(HttpMethod.POST, moves, owner.token(), count, headers);
+        assertThat(retry.at("/balance").decimalValue()).isEqualByComparingTo("2");
+        assertThat(retry.at("/movement/id")).isEqualTo(counted.at("/movement/id"));
+        assertThat(transition(owner, "job", job, "paid").at("/code").asText()).isEqualTo("PAYMENT_OUTSTANDING");
         assertThat(delivered.at("/record/data/paymentsReceived").decimalValue()).isEqualByComparingTo("1000");
         assertThat(delivered.at("/record/data/balanceDue").decimalValue()).isEqualByComparingTo("1500");
         assertThat(delivered.at("/record/data/totalCost").decimalValue()).isEqualByComparingTo("1250");
@@ -56,6 +83,13 @@ class PilotTemplatesTest extends ApiTestSupport {
         createId(owner, "payment", Map.of("receiptNo", "R-2", "job", job, "amount", 1500, "paidOn", "2026-11-28"));
         assertThat(transition(owner, "job", job, "paid").at("/record/data/balanceDue").decimalValue())
                 .isEqualByComparingTo("0");
+        Response settled = get(records(owner, "job") + "/" + job, owner);
+        Response requoted = patch(records(owner, "job") + "/" + job, owner,
+                Map.of("version", settled.at("/version").asInt(), "data", Map.of("quotedAmount", 5000)));
+        assertThat(requoted.at("/stage").asText()).isEqualTo("delivered");
+        assertThat(requoted.at("/data/balanceDue").decimalValue()).isEqualByComparingTo("2500");
+        patch(records(owner, "job") + "/" + job, owner,
+                Map.of("version", requoted.at("/version").asInt(), "data", Map.of("quotedAmount", 2500)));
 
         Response costing = get(base(owner) + "/reports/jobCosting", owner);
         assertThat(costing.at("/totals/sum_margin").decimalValue()).isEqualByComparingTo("1250");
@@ -116,6 +150,60 @@ class PilotTemplatesTest extends ApiTestSupport {
         assertThat(get(base(supervisor) + "/reports/budgetVsActual", supervisor).status()).isEqualTo(200);
         assertThat(get(base(supervisor) + "/reports/budgetVsActual", supervisor).body().at("/columns")
                 .findValuesAsText("key")).doesNotContain("budget", "variance");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"retail,order,orderNo,packed,delivered,paid,due", "other,workItem,title,inProgress,done,advance,balance"})
+    void orderCompletionReviewsStockAndLinkedPaymentsReduceTheBalance(String template, String entity,
+            String title, String active, String completed, String received, String balance) throws Exception {
+        Session owner = register(template);
+        Session staff = addMember(owner, "staff");
+        String buyer = createId(owner, "customer", Map.of("name", "Mehta Stores"));
+        String id = createId(owner, entity, Map.of(title, "Order 7", "amount", 300, "customer", buyer));
+        String url = records(staff, entity) + "/" + id;
+        Response order = get(url, staff);
+        assertThat(order.at("/canRecordPayment").asBoolean()).isTrue();
+        assertThat(order.at("/payment/received").asText()).isEqualTo(received);
+        assertThat(transition(staff, entity, id, active).status()).isEqualTo(200);
+        assertThat(transition(staff, entity, id, completed).status()).isEqualTo(422);
+        String item = post(base(owner) + "/items", owner, Map.of("name", "Pack", "unit", "pcs")).at("/id").asText();
+        post(base(staff) + "/stock/movements", staff, Map.of("itemId", item, "type", "RECEIPT", "quantity", 5));
+        assertThat(post(url + "/transitions", staff, Map.of("to", completed, "materials", Map.of(item, 2)))
+                .at("/record/stage").asText()).isEqualTo(completed);
+        assertThat(get(base(staff) + "/items/" + item, staff).at("/balance").decimalValue()).isEqualByComparingTo("3");
+
+        var payment = Map.of("kind", "PAYMENT_IN", "recordId", id, "partyRecordId", buyer, "amount", 100);
+        String ledger = base(staff) + "/money/entries";
+        for (int i = 0; i < 2; i++) {
+            assertThat(call(HttpMethod.POST, ledger, staff.token(), payment, Map.of("Idempotency-Key", "partial"))
+                    .status()).isEqualTo(201);
+        }
+        assertThat(get(url, staff).at("/data/" + balance).decimalValue()).isEqualByComparingTo("200");
+        assertThat(get(base(staff) + "/money/summary", staff).at("/cashIn").decimalValue()).isEqualByComparingTo("100");
+    }
+
+    @Test
+    void milestoneInstallmentReducesBothBalancesAndCountsOnceInCashFlow() throws Exception {
+        Session owner = register("construction");
+        String project = createId(owner, "project", Map.of("name", "Villa", "contractValue", 5000));
+        String milestone = createId(owner, "milestone", Map.of("name", "Roof", "project", project, "installmentDue", 800));
+        String contractor = createId(owner, "contractor", Map.of("name", "Builder", "agreedAmount", 1000));
+        Session accounts = addMember(owner, "accounts");
+        String summary = base(owner) + "/money/summary";
+        String today = get(summary, owner).at("/to").asText();
+        assertThat(get(records(accounts, "milestone") + "/" + milestone, accounts).at("/canRecordPayment").asBoolean()).isTrue();
+        assertThat(get(records(accounts, "contractor") + "/" + contractor, accounts).at("/payment/outgoing").asBoolean()).isTrue();
+        createId(accounts, "customerInstallment", Map.of("refNo", "I1", "project", project, "milestone", milestone,
+                "amount", 500, "receivedOn", today));
+        createId(accounts, "contractorPayment", Map.of("refNo", "C1", "project", project, "contractor", contractor,
+                "amount", 200, "paidOn", today));
+        assertThat(get(records(owner, "project") + "/" + project, owner).at("/data/receivable").decimalValue()).isEqualByComparingTo("4500");
+        assertThat(get(records(owner, "milestone") + "/" + milestone, owner).at("/data/balanceDue").decimalValue()).isEqualByComparingTo("300");
+        Response cash = get(summary, owner);
+        assertThat(cash.at("/cashIn").decimalValue()).isEqualByComparingTo("500");
+        assertThat(cash.at("/cashOut").decimalValue()).isEqualByComparingTo("200");
+        Session supervisor = addMember(owner, "supervisor");
+        assertThat(get(records(supervisor, "milestone") + "/" + milestone, supervisor).at("/canRecordPayment").asBoolean()).isFalse();
     }
 
     @Test

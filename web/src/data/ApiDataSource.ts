@@ -69,10 +69,10 @@ export class ApiDataSource implements DataSource {
   deleteRecord = (entity: string, id: string) => apiRequest<void>(this.rec(entity, id), { method: 'DELETE' });
   getTransitions = (entity: string, id: string) =>
     apiRequest<TransitionOption[]>(this.rec(entity, id, '/transitions'));
-  transition = (entity: string, id: string, to: string, comment?: string) =>
+  transition = (entity: string, id: string, to: string, comment?: string, materials?: Record<string, number>) =>
     apiRequest<TransitionResult>(this.rec(entity, id, '/transitions'), {
       method: 'POST',
-      body: { to, comment: comment || undefined },
+      body: { to, comment: comment || undefined, materials },
     });
   getHistory = (entity: string, id: string) => apiRequest<AuditEvent[]>(this.rec(entity, id, '/history'));
   getRelated = (entity: string, id: string) => apiRequest<RelatedGroup[]>(this.rec(entity, id, '/related'));

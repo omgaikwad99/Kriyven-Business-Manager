@@ -236,3 +236,9 @@ receivable = invoices − payments in, payable = bills − payments out. Entries
 Changing a configuration must not orphan data: removing an entity that still has records,
 a stage that records are in, or a role that members hold is rejected with a validation error.
 Removing a field keeps the stored values (they are hidden, not deleted).
+
+### Delivery and payment shortcuts
+
+A workflow stage accepts an optional `action` of `deliver`, `settle`, or `none`. Mark fulfillment or completion as `deliver` to review stock used, and label a fully paid stage `settle` to check the payment total. Use `none` on terminal cancellation, rejection and archival stages. Inventory review requires the inventory module. Businesses can confirm zero materials used.
+
+For a priced work record, define `payment` on the entity, for example `{"total":"contractValue","received":"received","balance":"receivable","outgoing":false}`. The total is a money field, the received field is money or a sum of child payment amounts, and the balance is a computed field. Use `outgoing:true` for amounts paid to contractors or suppliers. Give payment child records a transaction date. A receipt shortcut fills the parent reference and uses the outstanding amount. A direct money field uses the money ledger. Existing standard payment formulas and delivery stages are recognized when a saved configuration predates these options.

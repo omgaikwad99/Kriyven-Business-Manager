@@ -34,6 +34,7 @@
       },
       {
         "key": "workItem", "label": "Order", "pluralLabel": "Orders", "titleField": "title", "workflow": "workFlow",
+        "payment": {"total": "amount", "received": "advance", "balance": "balance", "outgoing": false},
         "fields": [
           { "key": "title", "label": "Title", "type": "text", "required": true, "showInList": true },
           { "key": "customer", "label": "Customer", "type": "reference", "target": "customer", "showInList": true },
@@ -53,7 +54,7 @@
         "stages": [
           { "key": "new", "label": "New" },
           { "key": "inProgress", "label": "In progress" },
-          { "key": "done", "label": "Completed", "terminal": true },
+          { "key": "done", "label": "Completed", "action": "deliver", "terminal": true },
           { "key": "cancelled", "label": "Cancelled", "terminal": true }
         ],
         "transitions": [

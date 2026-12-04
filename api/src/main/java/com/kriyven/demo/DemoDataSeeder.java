@@ -109,7 +109,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 refs.put(step.path("ref").asText(id.toString()), id);
             } else if (step.has("transition")) {
                 workflows.transition(ctx, step.path("entity").asText(), refs.get(step.path("transition").asText()),
-                        step.path("to").asText(), step.path("comment").asText(null));
+                        step.path("to").asText(), step.path("comment").asText(null), Map.of());
             } else if (step.has("item")) {
                 JsonNode d = step.path("data");
                 var item = inventory.create(ctx, new ItemInput(d.path("sku").asText(), d.path("name").asText(),

@@ -123,10 +123,12 @@ Approving a proposal whose `baseVersion` is no longer the active version fails w
 | GET | `/businesses/{bid}/entities/{entity}/records/{id}` | → `Record` |
 | PATCH | `/businesses/{bid}/entities/{entity}/records/{id}` | `{data:{partial}, version}` → `Record` (409 if version stale) |
 | DELETE | `/businesses/{bid}/entities/{entity}/records/{id}` | → `204` (soft delete) |
-| GET | `/businesses/{bid}/entities/{entity}/records/{id}/transitions` | → `[{to, label, requiresApproval, allowed, missingFields:[…]}]` |
-| POST | `/businesses/{bid}/entities/{entity}/records/{id}/transitions` | `{to, comment?}` → `200 {record, approval:null}` or `202 {record, approval}` |
+| GET | `/businesses/{bid}/entities/{entity}/records/{id}/transitions` | → `[{to, label, requiresApproval, allowed, reviewMaterials, paymentRequired, missingFields:[…]}]` |
+| POST | `/businesses/{bid}/entities/{entity}/records/{id}/transitions` | `{to, comment?, materials?:{itemId:quantity}}` → `200 {record, approval:null}` or `202 {record, approval}` |
 | GET | `/businesses/{bid}/entities/{entity}/records/{id}/history` | → `[AuditEvent]` |
 | GET | `/businesses/{bid}/entities/{entity}/records/{id}/related` | → `[{entity, via, records:[Record]}]` |
+
+Record responses include the visible payment mapping and a role-specific `canRecordPayment` flag. When a transition sets `reviewMaterials`, submit item quantities in their stocking units or send an empty object to confirm zero usage. For a transition that requires approval, stock is issued when the approver confirms it. A transition with `paymentRequired` becomes available for settlement when the balance is covered.
 
 ```json
 Record = {"id": "…", "entity": "appointment", "title": "Bruno", "stage": "booked",
@@ -177,7 +179,7 @@ Widget = {"key": "revenue", "type": "sum", "label": "Revenue",
 | POST | `/businesses/{bid}/items` | `{sku, name, unit, category?, lowStockThreshold?, barcode?, data?}` → `201 Item` |
 | GET | `/businesses/{bid}/items/{id}` | → `Item` |
 | PATCH | `/businesses/{bid}/items/{id}` | partial `{name?, category?, lowStockThreshold?, barcode? ("" clears), data?}` → `Item` |
-| POST | `/businesses/{bid}/stock/movements` | `{itemId, type: RECEIPT|ISSUE|ADJUSTMENT, quantity, reason?, recordId?}` (+ `Idempotency-Key`) → `201 {movement, balance}` |
+| POST | `/businesses/{bid}/stock/movements` | `{itemId, type: RECEIPT|ISSUE|ADJUSTMENT|COUNT, quantity, reason?, recordId?, expectedBalance?}` (+ `Idempotency-Key`) → `201 {movement, balance}` |
 | GET | `/businesses/{bid}/stock/movements?itemId=` | → `[Movement]` (latest first, ≤ 200) |
 
 ```json
@@ -187,8 +189,7 @@ Movement = {"id": "…", "itemId": "…", "type": "RECEIPT", "quantity": 10, "re
   "recordId": null, "createdBy": "…", "createdAt": "…"}
 ```
 
-`quantity` is positive for RECEIPT/ISSUE; ADJUSTMENT may be negative. Precision is limited
-by the unit's `decimals`. ISSUE beyond balance → 422 `INSUFFICIENT_STOCK` unless
+`quantity` is positive for RECEIPT/ISSUE; ADJUSTMENT may be negative. COUNT takes the absolute quantity physically remaining (including zero) and records the signed change under an item lock. For a count, supplying the last observed `expectedBalance` rejects a stale count with HTTP 409. All API quantities use the item's stock unit. The configured precision applies, with at least six decimal places for kg and three for g and ream. ISSUE beyond balance → 422 `INSUFFICIENT_STOCK` unless
 `inventory.allowNegativeStock`.
 
 ## AI (assistive, never the source of truth)

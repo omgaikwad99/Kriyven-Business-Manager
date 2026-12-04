@@ -143,8 +143,13 @@ function ReferenceSelect({
     if (isItem) return (await ds.listItems()).map((i) => ({ id: i.id, label: `${i.name} (${i.sku})` }));
     if (!field.target) return [];
     const page = await ds.listRecords(field.target, { size: 200, sort: 'title' });
-    return page.items.map((r) => ({ id: r.id, label: r.title }));
-  }, [ds, field.target]);
+    const options = page.items.map((r) => ({ id: r.id, label: r.title }));
+    if (typeof value === 'string' && value && !options.some(option => option.id === value)) {
+      const selected = await ds.getRecord(field.target, value);
+      options.push({ id: selected.id, label: selected.title });
+    }
+    return options;
+  }, [ds, field.target, value]);
   const targetLabel = isItem ? t('term.item') : findEntity(config, field.target)?.label ?? field.target;
   return (
     <select {...rest} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}

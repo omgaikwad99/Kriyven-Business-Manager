@@ -56,6 +56,7 @@
       },
       {
         "key": "job", "label": "Print job", "pluralLabel": "Print jobs", "titleField": "title", "workflow": "jobFlow",
+        "payment": {"total": "quotedAmount", "received": "paymentsReceived", "balance": "balanceDue", "outgoing": false},
         "fields": [
           { "key": "title", "label": "Job title", "type": "text", "required": true, "showInList": true },
           { "key": "customer", "label": "Customer", "type": "reference", "target": "customer", "required": true, "showInList": true },
@@ -112,8 +113,8 @@
           { "key": "designing", "label": "Design" },
           { "key": "customerApproval", "label": "Customer approval" },
           { "key": "printing", "label": "Printing" },
-          { "key": "delivered", "label": "Delivered" },
-          { "key": "paid", "label": "Fully paid", "terminal": true },
+          { "key": "delivered", "label": "Delivered", "action": "deliver" },
+          { "key": "paid", "label": "Fully paid", "action": "settle", "terminal": true },
           { "key": "cancelled", "label": "Cancelled", "terminal": true }
         ],
         "transitions": [

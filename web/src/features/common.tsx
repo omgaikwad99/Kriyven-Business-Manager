@@ -70,9 +70,9 @@ export function usePartyOptions(): PartyOption[] {
 }
 
 export function todayIso(): string {
-  const d = new Date();
-  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
 }
 
 /** Fetches a protected file (bearer token) and exposes it as an object URL for <img>/<a>. */

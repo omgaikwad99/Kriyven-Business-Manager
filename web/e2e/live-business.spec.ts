@@ -11,11 +11,11 @@ interface Owner {
   businessId: string;
 }
 
-async function registerOwner(request: APIRequestContext): Promise<Owner> {
+async function registerOwner(request: APIRequestContext, templateKey = 'other'): Promise<Owner> {
   const res = await request.post('/api/auth/register', {
     data: {
       email: `owner-${Date.now()}-${Math.floor(Math.random() * 1000)}@example.test`,
-      password: 'live-test-pass-1', displayName: 'Live Owner', businessName: 'Asha Enterprises', templateKey: 'other',
+      password: 'live-test-pass-1', displayName: 'Live Owner', businessName: 'Asha Enterprises', templateKey,
     },
   });
   expect(res.status()).toBe(201);
@@ -35,6 +35,46 @@ async function signIn(page: Page, owner: Owner, path: string) {
   await page.addInitScript((token) => localStorage.setItem('kriyven.token', token), owner.token);
   await page.goto(`/app/${owner.businessId}${path}`);
 }
+
+test('a retail order returns from stock review and from collecting a partial payment', async ({ page, request }) => {
+  const owner = await registerOwner(request, 'retail');
+  const customer = await api(request, owner, 'post', '/entities/customer/records', { data: { name: 'Ravi Stores' } });
+  const order = await api(request, owner, 'post', '/entities/order/records', {
+    data: { orderNo: 'O-42', customer: customer.id, amount: 500 },
+  });
+  const recordPath = `/e/order/${order.id}`;
+  await signIn(page, owner, recordPath);
+  await page.getByRole('button', { name: 'Pack', exact: true }).click();
+  await page.getByRole('button', { name: /Deliver.*Select stock used/ }).click();
+  await page.getByLabel('No additional stock to issue').check();
+  await page.getByRole('button', { name: 'Deliver', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(recordPath + '$'));
+  await page.getByRole('link', { name: 'Record payment received' }).click();
+  await expect(page.getByLabel(/^Amount/)).toHaveValue('500');
+  await expect(page.getByLabel('Customer / supplier')).toHaveValue(customer.id);
+  await page.getByLabel(/^Amount/).fill('200');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(recordPath + '$'));
+  await expect(page.getByText('₹300.00', { exact: true })).toBeVisible();
+});
+
+test('a construction installment opens with the milestone, project and outstanding amount', async ({ page, request }) => {
+  const owner = await registerOwner(request, 'construction');
+  const project = await api(request, owner, 'post', '/entities/project/records', { data: { name: 'Villa', contractValue: 5000 } });
+  const milestone = await api(request, owner, 'post', '/entities/milestone/records', {
+    data: { name: 'Foundation', project: project.id, installmentDue: 1000 },
+  });
+  const recordPath = `/e/milestone/${milestone.id}`;
+  await signIn(page, owner, recordPath);
+  await page.getByRole('link', { name: 'Record payment received' }).click();
+  await expect(page.getByLabel(/^Project/)).toHaveValue(project.id);
+  await expect(page.getByLabel(/^Milestone/)).toHaveValue(milestone.id);
+  await expect(page.getByLabel(/^Amount/)).toHaveValue('1000');
+  await page.getByLabel(/^Receipt no/).fill('R-1');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(recordPath + '$'));
+  await expect(page.getByText('₹0.00', { exact: true })).toBeVisible();
+});
 
 test('an owner can add a second business from the workspace switcher', async ({ page, request }) => {
   const owner = await registerOwner(request);

@@ -42,6 +42,7 @@
       },
       {
         "key": "order", "label": "Order", "pluralLabel": "Orders", "titleField": "orderNo", "workflow": "orderFlow",
+        "payment": {"total": "amount", "received": "paid", "balance": "due", "outgoing": false},
         "fields": [
           { "key": "orderNo", "label": "Order no.", "type": "text", "required": true, "showInList": true },
           { "key": "customer", "label": "Customer", "type": "reference", "target": "customer", "showInList": true },
@@ -59,7 +60,7 @@
         "stages": [
           { "key": "placed", "label": "Placed" },
           { "key": "packed", "label": "Packed" },
-          { "key": "delivered", "label": "Delivered", "terminal": true },
+          { "key": "delivered", "label": "Delivered", "action": "deliver", "terminal": true },
           { "key": "cancelled", "label": "Cancelled", "terminal": true }
         ],
         "transitions": [

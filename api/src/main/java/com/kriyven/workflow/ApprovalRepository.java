@@ -16,14 +16,14 @@ public class ApprovalRepository {
 
     public record Approval(UUID id, UUID businessId, UUID recordId, String entityKey, String fromStage, String toStage,
                            String status, String requestComment, UUID requestedBy, Instant requestedAt,
-                           String decisionComment, UUID decidedBy, Instant decidedAt) {
+                           String decisionComment, UUID decidedBy, Instant decidedAt, String deliveryMaterials) {
     }
 
     private static final RowMapper<Approval> MAPPER = (rs, i) -> new Approval(Db.uuid(rs, "id"),
             Db.uuid(rs, "business_id"), Db.uuid(rs, "record_id"), rs.getString("entity_key"),
             rs.getString("from_stage"), rs.getString("to_stage"), rs.getString("status"),
             rs.getString("request_comment"), Db.uuid(rs, "requested_by"), Db.instant(rs, "requested_at"),
-            rs.getString("decision_comment"), Db.uuid(rs, "decided_by"), Db.instant(rs, "decided_at"));
+            rs.getString("decision_comment"), Db.uuid(rs, "decided_by"), Db.instant(rs, "decided_at"), rs.getString("delivery_materials"));
 
     private final JdbcClient jdbc;
 
@@ -34,10 +34,10 @@ public class ApprovalRepository {
     public void insert(Approval a) {
         jdbc.sql("""
                         insert into approval_requests (id, business_id, record_id, entity_key, from_stage, to_stage, status,
-                                                       request_comment, requested_by, requested_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                                       request_comment, requested_by, requested_at, delivery_materials)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(a.id(), a.businessId(), a.recordId(), a.entityKey(), a.fromStage(), a.toStage(), a.status(),
-                        a.requestComment(), a.requestedBy(), Db.ts(a.requestedAt()))
+                        a.requestComment(), a.requestedBy(), Db.ts(a.requestedAt()), a.deliveryMaterials())
                 .update();
     }
 

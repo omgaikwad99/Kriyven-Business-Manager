@@ -10,14 +10,17 @@ import com.kriyven.audit.AuditService;
 import com.kriyven.automation.AutomationEngine;
 import com.kriyven.business.AccessContext;
 import com.kriyven.config.ConfigValidator;
+import com.kriyven.config.ConfigVisibility;
 import com.kriyven.config.FieldValues;
 import com.kriyven.config.model.BusinessConfig;
 import com.kriyven.config.model.BusinessConfig.EntityDef;
 import com.kriyven.config.model.BusinessConfig.FieldDef;
+import com.kriyven.config.model.BusinessConfig.PaymentDef;
 import com.kriyven.inventory.InventoryRepository;
 import com.kriyven.shared.ApiException;
 import com.kriyven.shared.FieldIssue;
 import com.kriyven.workflow.ApprovalRepository;
+import com.kriyven.workflow.WorkflowRules;
 import com.kriyven.workflow.ApprovalRepository.Approval;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -44,7 +47,7 @@ public class RecordService {
 
     public record RecordView(UUID id, String entity, String title, String stage, ObjectNode data,
                              @JsonInclude(JsonInclude.Include.ALWAYS) PendingApproval pendingApproval, int version,
-                             Instant createdAt, Instant updatedAt, UUID createdBy) {
+                             Instant createdAt, Instant updatedAt, UUID createdBy, PaymentDef payment, boolean canRecordPayment) {
     }
 
     public record Page(List<RecordView> items, int total, int page, int size) {
@@ -225,7 +228,7 @@ public class RecordService {
     /** Data with derived values plus {@code stage}/{@code title} pseudo-fields, for conditions and templates. */
     public ObjectNode evaluationData(AccessContext ctx, EntityDef e, RecordRow row) {
         ObjectNode data = derived.enrichOne(ctx.businessId(), ctx.config(), e, row);
-        data.put("stage", row.stage());
+        data.put("stage", WorkflowRules.stage(ctx.config(), e, row.stage(), data));
         if (!data.has("title")) {
             data.put("title", title(ctx.config(), e, data));
         }
@@ -262,6 +265,8 @@ public class RecordService {
         Map<UUID, ObjectNode> enriched = derived.enrich(ctx.businessId(), ctx.config(), e, rows);
         Map<UUID, Approval> pending = rows.isEmpty() ? Map.of() : approvals.pendingForEntity(ctx.businessId(), e.key());
         List<RecordView> out = new ArrayList<>(rows.size());
+        var payment = ConfigVisibility.visiblePayment(e, ctx.permissions());
+        boolean canRecordPayment = canRecordPayment(ctx, e, payment);
         for (RecordRow row : rows) {
             ObjectNode full = enriched.get(row.id());
             ObjectNode visible = mapper.createObjectNode();
@@ -271,11 +276,22 @@ public class RecordService {
                 }
             }
             Approval a = pending.get(row.id());
-            out.add(new RecordView(row.id(), e.key(), title(ctx.config(), e, full), row.stage(), visible,
+            out.add(new RecordView(row.id(), e.key(), title(ctx.config(), e, full), WorkflowRules.stage(ctx.config(), e, row.stage(), full), visible,
                     a == null ? null : new PendingApproval(a.id(), a.toStage()), row.version(), row.createdAt(),
-                    row.updatedAt(), row.createdBy()));
+                    row.updatedAt(), row.createdBy(), payment, canRecordPayment));
         }
         return out;
+    }
+
+    private static boolean canRecordPayment(AccessContext ctx, EntityDef entity, PaymentDef payment) {
+        boolean ledger = ctx.config().moduleEnabled("money") && ctx.permissions().canMoney("record");
+        if (payment == null) return ledger && entity.workflow() != null && WorkflowRules.payment(entity) == null;
+        var rollup = entity.field(payment.received()).orElseThrow().rollup();
+        if (rollup == null) return ledger && ctx.permissions().can(entity.key(), "update");
+        var child = ctx.config().entity(rollup.entity()).orElseThrow();
+        return ctx.permissions().can(child.key(), "create")
+                && child.field(rollup.field()).filter(ctx::canSee).isPresent()
+                && child.field(rollup.via()).filter(ctx::canSee).isPresent();
     }
 
     public static String title(BusinessConfig config, EntityDef e, JsonNode data) {

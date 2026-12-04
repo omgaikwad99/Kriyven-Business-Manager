@@ -22,6 +22,7 @@ import com.kriyven.records.RecordRow;
 import com.kriyven.records.RecordService;
 import com.kriyven.records.RecordService.RecordView;
 import com.kriyven.shared.ApiException;
+import com.kriyven.workflow.WorkflowRules;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -142,7 +143,7 @@ public class AnalyticsService {
             for (String col : columns) {
                 out.put(col, switch (col) {
                     case "title" -> RecordService.title(c, e, row.data());
-                    case "stage" -> row.row().stage();
+                    case "stage" -> row.data().path("stage").asText(null);
                     case "createdAt" -> row.row().createdAt();
                     case "updatedAt" -> row.row().updatedAt();
                     default -> row.data().get(col);
@@ -173,7 +174,7 @@ public class AnalyticsService {
         List<Row> out = new ArrayList<>(list.size());
         for (RecordRow row : list) {
             ObjectNode data = enriched.get(row.id());
-            data.put("stage", row.stage());
+            data.put("stage", WorkflowRules.stage(ctx.config(), e, row.stage(), data));
             out.add(new Row(row, data));
         }
         return out;

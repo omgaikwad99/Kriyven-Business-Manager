@@ -3,6 +3,7 @@ import { AssistantPage } from '../features/AssistantPage';
 import { InvoiceDetailPage, InvoicesPage, NewInvoicePage } from '../features/InvoicesPage';
 import { MoneyPage } from '../features/MoneyPage';
 import { ScanBillPage } from '../features/ScanBillPage';
+import { DeliveryPage } from './DeliveryMaterials';
 import { DashboardPage } from './DashboardPage';
 import { ApprovalsPage, NotificationsPage } from './InboxPages';
 import { InventoryPage } from './InventoryPage';
@@ -25,6 +26,8 @@ export function WorkspaceRoutes() {
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="reports/:key" element={<ReportsPage />} />
+        <Route path="inventory/delivery/:entity/:id/:to" element={<DeliveryPage />} />
+        <Route path="inventory/delivery/:id" element={<DeliveryPage />} />
         <Route path="inventory" element={<InventoryPage />} />
         <Route path="purchases" element={<ScanBillPage />} />
         <Route path="money" element={<MoneyPage />} />

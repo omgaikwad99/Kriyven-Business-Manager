@@ -5,7 +5,9 @@ import { newIdempotencyKey } from '../hooks';
 import { useI18n, type Language } from '../i18n/I18nContext';
 import type { MessageKey } from '../i18n/messages.en';
 import { useWorkspace } from '../workspace/WorkspaceContext';
-import { useFeatureApi } from './common';
+import { useCanMoney, useFeatureApi } from './common';
+import { RecordPurchaseButton } from './ScanBillPage';
+import { canInventory } from '../config/helpers';
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -33,6 +35,7 @@ export function VoiceEntry({ onSaved }: { onSaved?: () => void }) {
   const { t, lang } = useI18n();
   const { ds, workspace } = useWorkspace();
   const api = useFeatureApi();
+  const canRecordMoney = useCanMoney('record');
   const [text, setText] = useState('');
   const [draft, setDraft] = useState<VoiceDraft>();
   const [error, setError] = useState<unknown>();
@@ -131,6 +134,7 @@ export function VoiceEntry({ onSaved }: { onSaved?: () => void }) {
   const canSave = !!draft && draft.type !== 'unknown'
     && (draft.type !== 'stockMovement' || (!!draft.itemId && !!draft.quantity))
     && (draft.type !== 'moneyEntry' || !!draft.amount);
+  const receipt = draft?.type === 'stockMovement' && draft.movementType === 'RECEIPT';
 
   return (
     <section className="card voice-entry" aria-labelledby="voice-title">
@@ -157,7 +161,11 @@ export function VoiceEntry({ onSaved }: { onSaved?: () => void }) {
             <ul className="warnings">{draft.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           )}
           <div className="actions">
-            {canSave && <button type="button" className="primary" onClick={() => void save()} disabled={busy}>{t('voice.save')}</button>}
+            {canSave && receipt && canRecordMoney && canInventory(workspace.permissions, 'move') && draft.itemId &&
+              <RecordPurchaseButton itemId={draft.itemId} quantity={draft.quantity ?? undefined} disabled={busy} />}
+            {canSave && <button type="button" className={receipt && canRecordMoney ? undefined : 'primary'} onClick={() => void save()} disabled={busy}>
+              {t(receipt ? 'purchase.saveQuantity' : 'voice.save')}
+            </button>}
             <button type="button" onClick={() => setDraft(undefined)}>{t('f.discard')}</button>
           </div>
         </div>

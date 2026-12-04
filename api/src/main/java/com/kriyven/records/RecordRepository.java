@@ -57,6 +57,17 @@ public class RecordRepository {
                 .params(businessId, key).query(rowMapper).optional();
     }
 
+    public List<RecordRow> receiptsWithoutLedgerEntry(UUID businessId, String entityKey, boolean outgoing) {
+        return jdbc.sql("""
+                        select r.* from records r
+                        where r.business_id = ? and r.entity_key = ? and r.deleted = false
+                          and not exists (
+                            select 1 from money_entries m where m.business_id = r.business_id
+                            and m.record_id = r.id and m.voided = false and m.kind in (?, ?)
+                          )""")
+                .params(businessId, entityKey, outgoing ? "PAYMENT_OUT" : "PAYMENT_IN", outgoing ? "EXPENSE" : "INCOME").query(rowMapper).list();
+    }
+
     public List<RecordRow> listByEntity(UUID businessId, String entityKey) {
         return jdbc.sql("""
                         select * from records where business_id = ? and entity_key = ? and deleted = false

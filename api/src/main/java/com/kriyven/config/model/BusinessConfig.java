@@ -35,13 +35,42 @@ public record BusinessConfig(
         units = orEmpty(units);
         categories = orEmpty(categories);
         roles = orEmpty(roles);
-        entities = orEmpty(entities);
+        entities = installmentBalances(orEmpty(entities));
         workflows = orEmpty(workflows);
         automations = orEmpty(automations);
         dashboards = orEmpty(dashboards);
         reports = orEmpty(reports);
         inventory = inventory == null ? new InventoryDef(null, null) : inventory;
         money = money == null ? new MoneyDef(null, null, null) : money;
+    }
+
+    // Older milestone configurations stored installments as child records without summing them on the milestone.
+    private static List<EntityDef> installmentBalances(List<EntityDef> entities) {
+        return entities.stream().map(e -> {
+            if (e == null || e.key() == null || e.payment() != null
+                    || e.field("installmentDue").filter(f -> "money".equals(f.type())).isEmpty()
+                    || e.field("received").isPresent() || e.field("balanceDue").isPresent()) return e;
+            RollupDef receipts = null;
+            boolean restricted = e.field("installmentDue").orElseThrow().restrictedFlag();
+            for (var child : entities) {
+                if (child == null || child.field("receivedOn").filter(f -> "date".equals(f.type())).isEmpty()
+                        || child.field("amount").filter(f -> "money".equals(f.type())).isEmpty()) continue;
+                for (var field : child.fields()) {
+                    if (field == null || !"reference".equals(field.type()) || !e.key().equals(field.target())) continue;
+                    if (receipts != null) return e; // An ambiguous link needs an explicit configuration.
+                    receipts = new RollupDef(child.key(), field.key(), "amount", "sum");
+                    restricted |= field.restrictedFlag() || child.field("amount").orElseThrow().restrictedFlag();
+                }
+            }
+            if (receipts == null) return e;
+            var fields = new java.util.ArrayList<>(e.fields());
+            fields.add(new FieldDef("received", "Payments received", "rollup", null, null, restricted, null, null, null,
+                    null, null, null, null, null, null, receipts));
+            fields.add(new FieldDef("balanceDue", "Balance due", "computed", null, null, restricted, null, null, null,
+                    null, null, null, null, null, "installmentDue - received", null));
+            return new EntityDef(e.key(), e.label(), e.pluralLabel(), e.description(), e.icon(), e.titleField(),
+                    e.workflow(), fields, e.payment());
+        }).toList();
     }
 
     static <T> List<T> orEmpty(List<T> list) {
@@ -107,7 +136,7 @@ public record BusinessConfig(
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record EntityDef(String key, String label, String pluralLabel, String description, String icon,
-                            String titleField, String workflow, List<FieldDef> fields) {
+                            String titleField, String workflow, List<FieldDef> fields, PaymentDef payment) {
         public EntityDef {
             fields = orEmpty(fields);
         }
@@ -144,6 +173,8 @@ public record BusinessConfig(
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PaymentDef(String total, String received, String balance, boolean outgoing) {}
+
     public record RollupDef(String entity, String via, String field, String fn) {
     }
 
@@ -167,7 +198,7 @@ public record BusinessConfig(
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record StageDef(String key, String label, Boolean terminal, String color) {
+    public record StageDef(String key, String label, Boolean terminal, String color, String action) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

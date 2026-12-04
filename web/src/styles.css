@@ -165,6 +165,21 @@ legend { font-weight: 700; margin-bottom: 0.5rem; }
 
 /* Widgets */
 .widget { margin: 0; }
+.widget-links { display: flex; flex-wrap: wrap; gap: .75rem; font-size: .875rem; }
+.dashboard-section { margin-bottom: 1.5rem; }
+.dashboard-section h2 { font-size: 1.1rem; margin: 0 0 .65rem; }
+.dashboard-section .page-head { align-items: baseline; margin-bottom: .65rem; }
+.dashboard-section .page-head h2 { margin: 0; }
+.cash-strip, .dashboard-totals, .dashboard-details { display: grid; gap: .8rem; }
+.cash-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); margin: 0; padding: 1rem; background: var(--brand-soft); border-radius: 10px; }
+.cash-strip dt { color: var(--muted); }
+.cash-strip dd { margin: .2rem 0 0; font-size: 1.4rem; font-weight: 700; }
+.job-amounts { margin-bottom: 1rem; border: 1px solid var(--border); }
+.job-amounts dd { color: var(--brand-dark); font-variant-numeric: tabular-nums; }
+.dashboard-totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.dashboard-details { grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); align-items: start; }
+.dashboard-details .bar { min-width: 0; }
+.app-nav { overflow-y: auto; }
 .widget-value { font-size: 2rem; font-weight: 700; margin: 0.25rem 0; color: var(--brand-dark); }
 .bars { list-style: none; padding: 0; margin: 0; }
 .bars li { display: grid; grid-template-columns: 7rem 1fr auto; gap: 0.5rem; align-items: center; margin: 0.3rem 0; font-size: 0.9rem; }

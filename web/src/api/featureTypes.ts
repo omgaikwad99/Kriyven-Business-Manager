@@ -57,6 +57,7 @@ export interface MoneySummary {
   from: string;
   to: string;
   cashIn: number;
+  jobPaymentsIn: number;
   cashOut: number;
   net: number;
   income: number;
@@ -217,7 +218,7 @@ export interface PurchaseDraft {
 
 export interface ConfirmLine {
   itemId?: string;
-  newItem?: { sku: string; name: string; unit: string; category?: string };
+  newItem?: { sku?: string; name: string; unit: string; category?: string };
   description?: string;
   quantity: number;
   unitPrice?: number;

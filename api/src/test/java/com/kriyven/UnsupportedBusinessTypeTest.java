@@ -94,7 +94,8 @@ class UnsupportedBusinessTypeTest extends ApiTestSupport {
         assertThat(options.at("/0/to").asText()).isEqualTo("done");
         assertThat(options.at("/0/requiresApproval").asBoolean()).isTrue();
 
-        Response requested = transition(groomer, "appointment", appointment, "done");
+        Response requested = post(records(groomer, "appointment") + "/" + appointment + "/transitions", groomer,
+                Map.of("to", "done", "materials", Map.of()));
         assertThat(requested.status()).isEqualTo(202);
         assertThat(requested.at("/record/stage").asText()).isEqualTo("inProgress");
         String approvalId = requested.at("/approval/id").asText();

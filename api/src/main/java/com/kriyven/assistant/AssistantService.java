@@ -10,6 +10,8 @@ import com.kriyven.ai.AiProvider.AssistantReply;
 import com.kriyven.ai.AiProvider.ToolResult;
 import com.kriyven.ai.AiProvider.ToolSpec;
 import com.kriyven.business.AccessContext;
+import com.kriyven.analytics.AnalyticsService;
+import com.kriyven.config.ConfigVisibility;
 import com.kriyven.config.model.BusinessConfig.EntityDef;
 import com.kriyven.inventory.InventoryService;
 import com.kriyven.inventory.InventoryService.ItemView;
@@ -17,8 +19,8 @@ import com.kriyven.money.MoneyService;
 import com.kriyven.money.MoneyService.PartyBalance;
 import com.kriyven.money.MoneyService.Summary;
 import com.kriyven.records.RecordRepository;
-import com.kriyven.records.RecordRow;
 import com.kriyven.records.RecordService;
+import com.kriyven.records.RecordService.RecordView;
 import com.kriyven.shared.ApiException;
 import com.kriyven.workflow.WorkflowService;
 import java.math.BigDecimal;
@@ -54,17 +56,21 @@ public class AssistantService {
 
     private final AiProvider ai;
     private final MoneyService money;
+    private final AnalyticsService analytics;
     private final InventoryService inventory;
     private final RecordRepository records;
+    private final RecordService recordService;
     private final WorkflowService workflows;
     private final ObjectMapper mapper;
 
     public AssistantService(AiProvider ai, MoneyService money, InventoryService inventory, RecordRepository records,
-                            WorkflowService workflows, ObjectMapper mapper) {
+                            WorkflowService workflows, ObjectMapper mapper, AnalyticsService analytics, RecordService recordService) {
         this.ai = ai;
         this.money = money;
+        this.analytics = analytics;
         this.inventory = inventory;
         this.records = records;
+        this.recordService = recordService;
         this.workflows = workflows;
         this.mapper = mapper;
     }
@@ -133,12 +139,12 @@ public class AssistantService {
     private ToolResult dues(AccessContext ctx, String direction) {
         List<PartyBalance> balances = money.balances(ctx);
         ObjectNode data = mapper.createObjectNode();
-        StringBuilder sb = new StringBuilder();
+        StringBuilder sb = new StringBuilder("Current money ledger: ");
         if (!"payable".equals(direction)) {
             List<PartyBalance> owing = balances.stream().filter(b -> b.receivable().signum() > 0)
                     .sorted(Comparator.comparing(PartyBalance::receivable).reversed()).toList();
             BigDecimal total = owing.stream().map(PartyBalance::receivable).reduce(BigDecimal.ZERO, BigDecimal::add);
-            sb.append(owing.isEmpty() ? "Nobody owes you money. "
+            sb.append(owing.isEmpty() ? "No customer receivables are recorded. "
                     : "Customers owe you Rs " + rs(total) + " in total (" + top(owing, true) + "). ");
             data.put("totalReceivable", total);
             ArrayNode list = data.putArray("receivable");
@@ -148,11 +154,28 @@ public class AssistantService {
             List<PartyBalance> owed = balances.stream().filter(b -> b.payable().signum() > 0)
                     .sorted(Comparator.comparing(PartyBalance::payable).reversed()).toList();
             BigDecimal total = owed.stream().map(PartyBalance::payable).reduce(BigDecimal.ZERO, BigDecimal::add);
-            sb.append(owed.isEmpty() ? "You don't owe any supplier money."
+            sb.append(owed.isEmpty() ? "No supplier payables are recorded."
                     : "You owe Rs " + rs(total) + " to suppliers (" + top(owed, false) + ").");
             data.put("totalPayable", total);
             ArrayNode list = data.putArray("payable");
             owed.stream().limit(20).forEach(b -> list.addObject().put("party", b.partyName()).put("amount", b.payable()));
+        }
+        if (!"payable".equals(direction) && ctx.config().moduleEnabled("dashboards")) {
+            for (var dashboard : ctx.config().dashboards()) {
+                for (var widget : dashboard.widgets()) {
+                    var payment = ctx.config().entity(widget.entity()).map(com.kriyven.workflow.WorkflowRules::payment).orElse(null);
+                    if (!"sum".equals(widget.type()) || payment == null || payment.outgoing() || !payment.balance().equals(widget.field())
+                            || !ConfigVisibility.widgetVisible(ctx.config(), widget, ctx.permissions())) continue;
+                    var value = analytics.dashboard(ctx, dashboard.key()).widgets().stream()
+                            .filter(w -> w.key().equals(widget.key())).findFirst().orElseThrow().value();
+                    if (value == null) continue;
+                    String entity = ctx.config().entity(widget.entity()).orElseThrow().pluralLabel();
+                    sb.append(" Separate dashboard figure for ").append(entity).append(": ")
+                            .append(widget.label()).append(" Rs ").append(rs(value)).append(".");
+                    data.withArray("dashboardBalances").addObject().put("entity", entity)
+                            .put("label", widget.label()).put("amount", value);
+                }
+            }
         }
         return new ToolResult(sb.toString().trim(), data);
     }
@@ -222,9 +245,9 @@ public class AssistantService {
         if (e == null) {
             return new ToolResult("I'm not sure which kind of record you mean.", mapper.createObjectNode());
         }
-        List<RecordRow> rows = records.listByEntity(ctx.businessId(), e.key());
+        List<RecordView> rows = recordService.views(ctx, e, records.listByEntity(ctx.businessId(), e.key()));
         Map<String, Long> byStage = rows.stream().filter(r -> r.stage() != null)
-                .collect(Collectors.groupingBy(RecordRow::stage, LinkedHashMap::new, Collectors.counting()));
+                .collect(Collectors.groupingBy(RecordView::stage, LinkedHashMap::new, Collectors.counting()));
         long n = stage == null || stage.isBlank() ? rows.size() : byStage.getOrDefault(stage, 0L);
         String stages = byStage.isEmpty() ? "" : " By stage: " + byStage.entrySet().stream()
                 .map(en -> stageLabel(ctx, e, en.getKey()) + " " + en.getValue()).collect(Collectors.joining(", ")) + ".";
@@ -241,8 +264,8 @@ public class AssistantService {
         ArrayNode hits = mapper.createArrayNode();
         List<String> lines = new ArrayList<>();
         for (EntityDef e : readable(ctx)) {
-            for (RecordRow r : records.listByEntity(ctx.businessId(), e.key())) {
-                String title = RecordService.title(ctx.config(), e, r.data());
+            for (RecordView r : recordService.views(ctx, e, records.listByEntity(ctx.businessId(), e.key()))) {
+                String title = r.title();
                 if (title.toLowerCase(Locale.ROOT).contains(q) || q.contains(title.toLowerCase(Locale.ROOT))) {
                     hits.addObject().put("entity", e.key()).put("id", r.id().toString()).put("title", title)
                             .put("stage", r.stage());

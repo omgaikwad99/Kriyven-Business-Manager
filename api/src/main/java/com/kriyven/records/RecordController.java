@@ -42,7 +42,8 @@ public class RecordController {
     public record UpdateRequest(@NotNull JsonNode data, @NotNull Integer version) {
     }
 
-    public record TransitionRequest(@NotBlank @Size(max = 40) String to, @Size(max = 500) String comment) {
+    public record TransitionRequest(@NotBlank @Size(max = 40) String to, @Size(max = 500) String comment,
+                                    @Size(max = 100) Map<UUID, java.math.BigDecimal> materials) {
     }
 
     private final TenantAccess access;
@@ -105,7 +106,7 @@ public class RecordController {
                                                        @PathVariable UUID id,
                                                        @Valid @RequestBody TransitionRequest request) {
         TransitionResult result = workflows.transition(access.require(businessId), entity, id, request.to(),
-                request.comment());
+                request.comment(), request.materials());
         return ResponseEntity.status(result.approval() == null ? HttpStatus.OK : HttpStatus.ACCEPTED).body(result);
     }
 

@@ -2,6 +2,7 @@ package com.kriyven.money;
 
 import com.kriyven.audit.AuditService;
 import com.kriyven.business.AccessContext;
+import com.kriyven.config.FieldValues;
 import com.kriyven.config.model.BusinessConfig.CategoryDef;
 import com.kriyven.config.model.BusinessConfig.EntityDef;
 import com.kriyven.records.RecordRepository;
@@ -10,6 +11,7 @@ import com.kriyven.records.RecordService;
 import com.kriyven.shared.ApiException;
 import com.kriyven.shared.Db;
 import com.kriyven.shared.FieldIssue;
+import com.kriyven.workflow.WorkflowRules;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -68,7 +70,7 @@ public class MoneyService {
     public record Summary(LocalDate from, LocalDate to, BigDecimal cashIn, BigDecimal cashOut, BigDecimal net,
                           BigDecimal income, BigDecimal expenses, BigDecimal invoiced, BigDecimal billed,
                           Map<String, BigDecimal> expensesByCategory, Map<String, BigDecimal> incomeByCategory,
-                          BigDecimal totalReceivable, BigDecimal totalPayable) {
+                          BigDecimal totalReceivable, BigDecimal totalPayable, BigDecimal jobPaymentsIn) {
     }
 
     private static final RowMapper<Entry> MAPPER = (rs, i) -> new Entry(Db.uuid(rs, "id"), rs.getString("kind"),
@@ -155,11 +157,46 @@ public class MoneyService {
         if (!errors.isEmpty()) {
             throw ApiException.validation(errors);
         }
+        String source = null;
+        if (in.recordId() != null && in.invoiceId() == null && Set.of("PAYMENT_IN", "PAYMENT_OUT").contains(kind)) {
+            var row = records.findForUpdate(ctx.businessId(), in.recordId()).orElseThrow(() -> ApiException.notFound("Record"));
+            var entity = ctx.entity(row.entityKey(), "read");
+            if (key != null) {
+                var replay = findByKey(ctx.businessId(), key);
+                if (replay.isPresent()) return replay.get();
+            }
+            var mapping = WorkflowRules.payment(entity);
+            if (mapping != null && kind.equals(mapping.outgoing() ? "PAYMENT_OUT" : "PAYMENT_IN")) {
+                var field = entity.field(mapping.received()).orElseThrow();
+                if (field.rollup() != null) {
+                    throw ApiException.validation("recordId", "record this payment through " + field.rollup().entity());
+                }
+                changePaid(ctx, row, field.key(), amount);
+                source = "work:" + field.key() + ":" + UUID.randomUUID();
+            }
+        }
         Entry entry = post(ctx.businessId(), ctx.userId(), new Posting(kind, date, amount, party, in.recordId(),
-                in.invoiceId(), null, category, mode, blankToNull(in.reference()), blankToNull(in.notes()), null, key));
+                in.invoiceId(), null, category, mode, blankToNull(in.reference()), blankToNull(in.notes()), source, key));
         audit.record(ctx.businessId(), ctx.userId(), "MONEY_RECORDED", "money", entry.id().toString(),
                 Map.of("kind", kind, "amount", amount.toPlainString()));
         return entry;
+    }
+
+    private void changePaid(AccessContext ctx, RecordRow row, String key, BigDecimal delta) {
+        var entity = ctx.entity(row.entityKey(), "update");
+        var field = entity.field(key).filter(f -> "money".equals(f.type()) && ctx.canSee(f))
+                .orElseThrow(() -> ApiException.forbidden("Payment field is not editable"));
+        var data = row.data().deepCopy();
+        var current = FieldValues.decimal(data.get(key));
+        var next = (current == null ? BigDecimal.ZERO : current).add(delta);
+        var checked = FieldValues.check(field, data.numberNode(next));
+        if (checked.failed()) throw ApiException.validation(key, checked.error());
+        data.set(key, checked.value());
+        if (!records.update(ctx.businessId(), row.id(), row.version(), row.stage(), data, ctx.userId(), clock.instant())) {
+            throw ApiException.conflict("Record changed during payment");
+        }
+        audit.record(ctx.businessId(), ctx.userId(), "RECORD_UPDATED", "record", row.id().toString(),
+                Map.of("field", key, "paymentChange", delta));
     }
 
     /** Low-level insert used by other modules (already authorized). Returns the existing entry for a repeated key. */
@@ -200,7 +237,8 @@ public class MoneyService {
     @Transactional
     public Entry voidEntry(AccessContext ctx, UUID id, String reason) {
         ctx.requireMoney("record");
-        Entry entry = get(ctx.businessId(), id);
+        Entry entry = jdbc.sql("select * from money_entries where business_id = ? and id = ? for update")
+                .params(ctx.businessId(), id).query(MAPPER).optional().orElseThrow(() -> ApiException.notFound("Entry"));
         if (entry.voided()) {
             return entry;
         }
@@ -209,6 +247,10 @@ public class MoneyService {
         }
         if (reason == null || reason.isBlank() || reason.length() > 300) {
             throw ApiException.validation("reason", "is required (max 300 characters)");
+        }
+        if (entry.externalRef() != null && entry.externalRef().startsWith("work:")) {
+            var field = entry.externalRef().split(":", 3)[1];
+            records.findForUpdate(ctx.businessId(), entry.recordId()).ifPresent(row -> changePaid(ctx, row, field, entry.amount().negate()));
         }
         markVoided(ctx.businessId(), id, ctx.userId(), reason.strip());
         audit.record(ctx.businessId(), ctx.userId(), "MONEY_VOIDED", "money", id.toString(), Map.of("reason", reason.strip()));
@@ -255,7 +297,14 @@ public class MoneyService {
         for (var e : params.entrySet()) {
             spec = spec.param(e.getKey(), e.getValue());
         }
-        return spec.query(MAPPER).list();
+        List<Entry> entries = new ArrayList<>(spec.query(MAPPER).list());
+        if (invoiceId == null && (partyKey == null || partyKey.isBlank())) {
+            for (var entry : recordPayments(ctx, from, to, recordId)) {
+                if (kind == null || kind.isBlank() || entry.kind().equalsIgnoreCase(kind.trim())) entries.add(entry);
+            }
+        }
+        return entries.stream().sorted(java.util.Comparator.comparing(Entry::date).thenComparing(Entry::createdAt).reversed())
+                .limit(500).toList();
     }
 
     public List<PartyBalance> balances(AccessContext ctx) {
@@ -290,10 +339,7 @@ public class MoneyService {
 
     public Summary summary(AccessContext ctx, LocalDate from, LocalDate to) {
         ctx.requireMoney("read");
-        return summary(ctx.businessId(), from, to);
-    }
-
-    public Summary summary(UUID businessId, LocalDate from, LocalDate to) {
+        UUID businessId = ctx.businessId();
         LocalDate start = from == null ? today().withDayOfMonth(1) : from;
         LocalDate end = to == null ? today() : to;
         Map<String, BigDecimal> byKind = new LinkedHashMap<>();
@@ -317,8 +363,13 @@ public class MoneyService {
                 });
         BigDecimal income = byKind.getOrDefault("INCOME", BigDecimal.ZERO);
         BigDecimal expenses = byKind.getOrDefault("EXPENSE", BigDecimal.ZERO);
-        BigDecimal cashIn = income.add(byKind.getOrDefault("PAYMENT_IN", BigDecimal.ZERO));
-        BigDecimal cashOut = expenses.add(byKind.getOrDefault("PAYMENT_OUT", BigDecimal.ZERO));
+        var payments = recordPayments(ctx, start, end, null);
+        BigDecimal jobPaymentsIn = payments.stream().filter(e -> "PAYMENT_IN".equals(e.kind()))
+                .map(Entry::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal recordPaymentsOut = payments.stream().filter(e -> "PAYMENT_OUT".equals(e.kind()))
+                .map(Entry::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal cashIn = income.add(byKind.getOrDefault("PAYMENT_IN", BigDecimal.ZERO)).add(jobPaymentsIn);
+        BigDecimal cashOut = expenses.add(byKind.getOrDefault("PAYMENT_OUT", BigDecimal.ZERO)).add(recordPaymentsOut);
         List<PartyBalance> balances = balances(businessId);
         BigDecimal receivable = balances.stream().map(PartyBalance::receivable).filter(v -> v.signum() > 0)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -327,7 +378,42 @@ public class MoneyService {
         return new Summary(start, end, money(cashIn), money(cashOut), money(cashIn.subtract(cashOut)), money(income),
                 money(expenses), money(byKind.getOrDefault("INVOICE", BigDecimal.ZERO)),
                 money(byKind.getOrDefault("BILL", BigDecimal.ZERO)), expensesByCategory, incomeByCategory,
-                money(receivable), money(payable));
+                money(receivable), money(payable), money(jobPaymentsIn));
+    }
+
+    /** Dated child receipts can be shared by several rollups (e.g. project and milestone). Count each receipt once. */
+    private List<Entry> recordPayments(AccessContext ctx, LocalDate start, LocalDate end, UUID recordFilter) {
+        Map<UUID, Entry> result = new LinkedHashMap<>();
+        if (!ctx.config().moduleEnabled("records")) return List.of();
+        for (var parent : ctx.config().entities()) {
+            var mapping = WorkflowRules.payment(parent);
+            if (mapping == null) continue;
+            var rollup = parent.field(mapping.received()).map(f -> f.rollup()).orElse(null);
+            if (rollup == null || !ctx.permissions().can(rollup.entity(), "read")) continue;
+            var child = ctx.config().entity(rollup.entity()).orElseThrow();
+            if (child.field(rollup.field()).filter(ctx::canSee).isEmpty()) continue;
+            var dateField = child.fields().stream().filter(f -> "date".equals(f.type()) && ctx.canSee(f)).findFirst();
+            if (dateField.isEmpty()) continue;
+            for (var row : records.receiptsWithoutLedgerEntry(ctx.businessId(), child.key(), mapping.outgoing())) {
+                if (result.containsKey(row.id())) continue;
+                var data = row.data();
+                if (FieldValues.isEmpty(data.get(rollup.via()))) continue;
+                if (recordFilter != null && !recordFilter.equals(row.id())
+                        && !(parent.field(mapping.received()).filter(ctx::canSee).isPresent()
+                            && child.field(rollup.via()).filter(ctx::canSee).isPresent()
+                            && recordFilter.toString().equals(data.path(rollup.via()).asText()))) continue;
+                var amount = FieldValues.decimal(data.get(rollup.field()));
+                var iso = data.path(dateField.get().key()).asText("");
+                if (amount == null || iso.isBlank()) continue;
+                var date = LocalDate.parse(iso);
+                if ((start != null && date.isBefore(start)) || (end != null && date.isAfter(end))) continue;
+                result.put(row.id(), new Entry(row.id(), mapping.outgoing() ? "PAYMENT_OUT" : "PAYMENT_IN", date,
+                        amount, null, null, null, row.id(), null, null, null, null,
+                        RecordService.title(ctx.config(), child, data), null, "record:" + child.key(), false, null,
+                        row.createdBy(), row.createdAt()));
+            }
+        }
+        return List.copyOf(result.values());
     }
 
     public BigDecimal paidAgainstInvoice(UUID businessId, UUID invoiceId) {

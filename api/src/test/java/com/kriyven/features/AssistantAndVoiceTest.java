@@ -57,6 +57,31 @@ class AssistantAndVoiceTest extends FeatureTestSupport {
     }
 
     @Test
+    void quickEntryResolvesPaperBySizeAndLeavesAmbiguousReceiptsUnassigned() throws Exception {
+        Session owner = register("printing");
+        itemId(owner, "A3", "A3 paper", "ream");
+        String command = "add 10 ream of A4 sized papers";
+        Response missing = say(owner, command);
+        assertThat(missing.at("/type").asText()).isEqualTo("stockMovement");
+        assertThat(missing.at("/itemId").isNull()).isTrue();
+
+        String a4 = itemId(owner, "A4-80", "A4 paper 80 GSM", "ream");
+        Response draft = say(owner, command);
+        assertThat(draft.at("/movementType").asText()).isEqualTo("RECEIPT");
+        assertThat(draft.at("/itemId").asText()).isEqualTo(a4);
+        assertThat(draft.at("/quantity").decimalValue()).isEqualByComparingTo("10");
+        assertThat(draft.at("/unit").asText()).isEqualTo("ream");
+        assertThat(draft.at("/warnings")).isEmpty();
+        assertThat(say(owner, "add 10 reams of A4 paper").at("/warnings")).isEmpty();
+
+        itemId(owner, "A4-100", "A4 paper 100 GSM", "ream");
+        Response ambiguous = say(owner, command);
+        assertThat(ambiguous.at("/itemId").isNull()).isTrue();
+        assertThat(ambiguous.at("/warnings/0").asText()).contains("Several materials");
+        assertThat(say(owner, "add 10 reams of A4-80").at("/itemId").asText()).isEqualTo(a4);
+    }
+
+    @Test
     void voiceEntriesBecomeReviewableDrafts() throws Exception {
         Session owner = register("other");
         String sugar = itemId(owner, "SUG", "Sugar", "pcs");

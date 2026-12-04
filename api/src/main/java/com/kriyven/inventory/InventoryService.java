@@ -56,12 +56,16 @@ public class InventoryService {
         }
     }
 
-    public record MoveInput(UUID itemId, String type, BigDecimal quantity, String reason, UUID recordId) {
+    public record MoveInput(UUID itemId, String type, BigDecimal quantity, String reason, UUID recordId,
+                            BigDecimal expectedBalance) {
+        public MoveInput(UUID itemId, String type, BigDecimal quantity, String reason, UUID recordId) {
+            this(itemId, type, quantity, reason, recordId, null);
+        }
     }
 
     private static final Pattern SKU = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._\\-/]{0,59}$");
     private static final Pattern BARCODE = Pattern.compile("^[A-Za-z0-9.\\-_/+ ]{3,64}$");
-    private static final Set<String> TYPES = Set.of("RECEIPT", "ISSUE", "ADJUSTMENT");
+    private static final Set<String> TYPES = Set.of("RECEIPT", "ISSUE", "ADJUSTMENT", "COUNT");
 
     private final InventoryRepository repo;
     private final RecordRepository records;
@@ -113,7 +117,10 @@ public class InventoryService {
     public ItemView create(AccessContext ctx, ItemInput in) {
         ctx.requireInventory("manage");
         List<FieldIssue> errors = new ArrayList<>();
-        if (in.sku() == null || !SKU.matcher(in.sku().trim()).matches()) {
+        UUID itemId = UUID.randomUUID();
+        String sku = in.sku() == null || in.sku().isBlank()
+                ? "MAT-" + itemId.toString().substring(24).toUpperCase(Locale.ROOT) : in.sku().trim();
+        if (!SKU.matcher(sku).matches()) {
             errors.add(new FieldIssue("sku", "must be 1-60 letters, digits or . _ - /"));
         }
         if (in.name() == null || in.name().isBlank() || in.name().length() > 160) {
@@ -130,12 +137,11 @@ public class InventoryService {
         if (!errors.isEmpty()) {
             throw ApiException.validation(errors);
         }
-        String sku = in.sku().trim();
         if (repo.findItemBySku(ctx.businessId(), sku).isPresent()) {
             throw ApiException.validation("sku", "an item with this SKU already exists");
         }
         Instant now = clock.instant();
-        Item item = new Item(UUID.randomUUID(), ctx.businessId(), sku, in.name().strip(), in.unit(), in.category(),
+        Item item = new Item(itemId, ctx.businessId(), sku, in.name().strip(), in.unit(), in.category(),
                 in.lowStockThreshold(), BigDecimal.ZERO, data, now, now, barcode);
         repo.insertItem(item);
         audit.record(ctx.businessId(), ctx.userId(), "ITEM_CREATED", "item", item.id().toString(), Map.of("sku", sku));
@@ -179,7 +185,7 @@ public class InventoryService {
         String type = in.type() == null ? "" : in.type().trim().toUpperCase(Locale.ROOT);
         List<FieldIssue> errors = new ArrayList<>();
         if (!TYPES.contains(type)) {
-            errors.add(new FieldIssue("type", "must be RECEIPT, ISSUE or ADJUSTMENT"));
+            errors.add(new FieldIssue("type", "must be RECEIPT, ISSUE, ADJUSTMENT or COUNT"));
         }
         if (in.itemId() == null) {
             errors.add(new FieldIssue("itemId", "is required"));
@@ -187,6 +193,8 @@ public class InventoryService {
         BigDecimal qty = in.quantity();
         if (qty == null) {
             errors.add(new FieldIssue("quantity", "is required"));
+        } else if ("COUNT".equals(type)) {
+            if (qty.signum() < 0) errors.add(new FieldIssue("quantity", "remaining stock must be zero or positive"));
         } else if (qty.signum() == 0 || (!"ADJUSTMENT".equals(type) && qty.signum() < 0)) {
             errors.add(new FieldIssue("quantity", "ADJUSTMENT".equals(type) ? "must not be zero" : "must be positive"));
         }
@@ -201,20 +209,29 @@ public class InventoryService {
             var existing = repo.findMovementByKey(ctx.businessId(), key);
             if (existing.isPresent()) {
                 Movement m = existing.get();
-                if (!m.itemId().equals(item.id()) || !m.type().equals(type) || m.quantity().compareTo(signed(type, qty)) != 0) {
+                BigDecimal requested = "COUNT".equals(type) ? m.balanceAfter() : m.quantity();
+                if (!m.itemId().equals(item.id()) || !m.type().equals(type) || requested.compareTo(signed(type, qty)) != 0) {
                     throw ApiException.conflict("Idempotency key was already used for a different movement");
                 }
                 return new MovementResult(movementView(m), plain(item.balance()));
             }
         }
+        if ("COUNT".equals(type) && in.expectedBalance() != null && item.balance().compareTo(in.expectedBalance()) != 0) {
+            throw ApiException.conflict("Stock changed since this count was opened. Check the current balance and enter a fresh count.");
+        }
         int decimals = ctx.config().unit(item.unit()).map(u -> u.decimalPlaces()).orElse(4);
+        decimals = Math.max(decimals, switch (item.unit()) {
+            case "kg" -> 6;
+            case "ream", "g", "l" -> 3;
+            default -> 0;
+        });
         if (qty.stripTrailingZeros().scale() > decimals) {
             throw ApiException.validation("quantity", "unit '" + item.unit() + "' allows at most " + decimals + " decimal places");
         }
         if (in.recordId() != null && records.find(ctx.businessId(), in.recordId()).isEmpty()) {
             throw ApiException.validation("recordId", "record was not found");
         }
-        BigDecimal delta = signed(type, qty);
+        BigDecimal delta = "COUNT".equals(type) ? qty.subtract(item.balance()) : signed(type, qty);
         BigDecimal newBalance = item.balance().add(delta);
         if (newBalance.signum() < 0 && !ctx.config().inventory().negativeStockAllowed()) {
             throw ApiException.unprocessable("INSUFFICIENT_STOCK",
@@ -325,7 +342,7 @@ public class InventoryService {
                 plain(i.balance()), i.lowStock(), visible, i.barcode());
     }
 
-    /** Ledger columns are NUMERIC(19,4); present quantities without meaningless trailing zeros. */
+    /** Present quantities without meaningless trailing zeros. */
     static BigDecimal plain(BigDecimal value) {
         if (value == null) {
             return null;

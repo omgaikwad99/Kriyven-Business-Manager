@@ -27,6 +27,30 @@ class MoneyAndInvoiceTest extends FeatureTestSupport {
     }
 
     @Test
+    void cashSummaryCountsJobReceiptsByPaidDateAndCountsLinkedLedgerEntriesOnce() throws Exception {
+        Session owner = register("printing");
+        String summary = base(owner) + "/money/summary";
+        String today = get(summary, owner).at("/to").asText();
+        String previous = java.time.LocalDate.parse(today).minusMonths(1).toString();
+        String customer = createId(owner, "customer", Map.of("name", "Sunrise School"));
+        String job = createId(owner, "job", Map.of("title", "Flex banner", "customer", customer));
+        String receipt = createId(owner, "payment", Map.of("receiptNo", "546", "amount", 4700, "job", job, "paidOn", today));
+        createId(owner, "payment", Map.of("receiptNo", "123456", "amount", 100, "job", job, "paidOn", today));
+        createId(owner, "payment", Map.of("receiptNo", "Older", "amount", 1000, "job", job, "paidOn", previous));
+        assertThat(get(summary, owner).at("/cashIn").decimalValue()).isEqualByComparingTo("4800");
+        assertThat(get(summary + "?from=" + previous + "&to=" + previous, owner).at("/cashIn").decimalValue())
+                .isEqualByComparingTo("1000");
+        assertThat(post(base(owner) + "/money/entries", owner, Map.of("kind", "PAYMENT_IN", "amount", 4700,
+                "partyRecordId", customer, "recordId", receipt)).status()).isEqualTo(201);
+        assertThat(post(base(owner) + "/money/entries", owner, Map.of("kind", "INCOME", "amount", 50)).status())
+                .isEqualTo(201);
+        Response totals = get(summary, owner);
+        assertThat(totals.at("/cashIn").decimalValue()).isEqualByComparingTo("4850");
+        assertThat(totals.at("/net").decimalValue()).isEqualByComparingTo("4850");
+        assertThat(totals.at("/jobPaymentsIn").decimalValue()).isEqualByComparingTo("100");
+    }
+
+    @Test
     void invoiceTaxesStockLedgerPaymentsAndCancellation() throws Exception {
         Session owner = gstBusiness();
         String customer = createId(owner, "customer", Map.of("name", "Ravi Stores", "phone", "9876543210"));

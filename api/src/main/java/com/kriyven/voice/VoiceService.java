@@ -16,7 +16,7 @@ import com.kriyven.records.RecordService;
 import com.kriyven.shared.ApiException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -95,9 +95,12 @@ public class VoiceService {
                 String movement = "ISSUE".equals(d.path("movementType").asText()) ? "ISSUE" : "RECEIPT";
                 BigDecimal qty = positive(d.get("quantity"));
                 String itemText = d.path("item").asText("").trim();
-                Item item = bestItem(itemText, allItems);
-                if (item == null) {
-                    warnings.add("No item matches '" + itemText + "'. Pick the item or add it first.");
+                List<Item> matches = matchingItems(itemText, allItems);
+                Item item = matches.size() == 1 ? matches.get(0) : null;
+                if (matches.isEmpty()) {
+                    warnings.add("No material matches '" + itemText + "'. Create it first or enter its name or SKU.");
+                } else if (item == null) {
+                    warnings.add("Several materials match '" + itemText + "'. Enter the exact material name or SKU.");
                 }
                 String unit = d.hasNonNull("unit") ? d.path("unit").asText() : null;
                 if (item != null && unit != null && !unit.equalsIgnoreCase(item.unit())
@@ -175,16 +178,20 @@ public class VoiceService {
         return out;
     }
 
-    private static Item bestItem(String text, List<Item> all) {
+    private static List<Item> matchingItems(String text, List<Item> all) {
         String t = norm(text);
         if (t.isEmpty()) {
-            return null;
+            return List.of();
         }
-        return all.stream().filter(i -> norm(i.name()).equals(t) || norm(i.sku()).equals(t)).findFirst()
-                .orElseGet(() -> all.stream()
-                        .filter(i -> norm(i.name()).contains(t) || t.contains(norm(i.name())))
-                        .min(Comparator.comparingInt(i -> Math.abs(norm(i.name()).length() - t.length())))
-                        .orElse(null));
+        List<Item> exact = all.stream().filter(i -> norm(i.sku()).equals(t) || norm(i.name()).equals(t)).toList();
+        if (!exact.isEmpty()) return exact;
+        List<String> words = Arrays.stream(t.split(" ")).filter(w -> !w.equals("sized")).toList();
+        if (words.isEmpty()) return List.of();
+        return all.stream().filter(i -> {
+            List<String> name = List.of(norm(i.name()).split(" "));
+            return words.stream().allMatch(w -> name.stream().anyMatch(n ->
+                    n.equals(w) || (n + "s").equals(w) || (w + "s").equals(n)));
+        }).toList();
     }
 
     private static Party bestParty(String text, List<Party> all) {

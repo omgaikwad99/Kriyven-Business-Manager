@@ -6,8 +6,10 @@ import com.kriyven.config.model.BusinessConfig.DashboardDef;
 import com.kriyven.config.model.BusinessConfig.EntityDef;
 import com.kriyven.config.model.BusinessConfig.FieldDef;
 import com.kriyven.config.model.BusinessConfig.InventoryDef;
+import com.kriyven.config.model.BusinessConfig.PaymentDef;
 import com.kriyven.config.model.BusinessConfig.ReportDef;
 import com.kriyven.config.model.BusinessConfig.WidgetDef;
+import com.kriyven.workflow.WorkflowRules;
 import java.util.List;
 import java.util.Objects;
 
@@ -25,7 +27,7 @@ public final class ConfigVisibility {
         List<EntityDef> entities = c.entities().stream()
                 .filter(e -> p.entities().containsKey(e.key()))
                 .map(e -> new EntityDef(e.key(), e.label(), e.pluralLabel(), e.description(), e.icon(), e.titleField(),
-                        e.workflow(), visibleFields(e.fields(), restricted)))
+                        e.workflow(), visibleFields(e.fields(), restricted), visiblePayment(e, p)))
                 .toList();
         List<DashboardDef> dashboards = c.dashboards().stream()
                 .map(d -> new DashboardDef(d.key(), d.label(), d.widgets().stream()
@@ -65,6 +67,13 @@ public final class ConfigVisibility {
 
     public static boolean isRestricted(EntityDef e, String fieldKey) {
         return fieldKey != null && e.field(fieldKey).map(FieldDef::restrictedFlag).orElse(false);
+    }
+
+    public static PaymentDef visiblePayment(EntityDef entity, Permissions permissions) {
+        var payment = WorkflowRules.payment(entity);
+        if (payment == null || permissions.canViewRestricted()) return payment;
+        return isRestricted(entity, payment.total()) || isRestricted(entity, payment.received())
+                || isRestricted(entity, payment.balance()) ? null : payment;
     }
 
     private static List<FieldDef> visibleFields(List<FieldDef> fields, boolean restricted) {

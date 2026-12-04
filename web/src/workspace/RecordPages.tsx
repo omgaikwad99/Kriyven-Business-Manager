@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isApiError } from '../api/client';
 import type { EntityDef, RecordDto } from '../api/types';
-import { canEntity, entityWorkflow, findEntity, isReadOnlyField, listFields, stageLabel } from '../config/helpers';
+import { canEntity, entityWorkflow, findEntity, isReadOnlyField, listFields, receiptDefaults, stageLabel } from '../config/helpers';
 import { DynamicForm } from '../components/DynamicForm';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { FieldValue } from '../components/FieldValue';
 import { newIdempotencyKey, useAsync } from '../hooks';
 import { useI18n } from '../i18n/I18nContext';
 import { useWorkspace } from './WorkspaceContext';
+import { todayIso, useCanMoney } from '../features/common';
 
 const PAGE_SIZE = 25;
 
@@ -127,16 +128,26 @@ export function RecordNewPage() {
   const { ds, workspace, base } = useWorkspace();
   const navigate = useNavigate();
   const [idempotencyKey] = useState(newIdempotencyKey);
+  const [params] = useSearchParams();
+  const source = params.get('source') ?? (params.has('job') ? 'job' : null);
+  const parentId = params.get('record') ?? params.get('job');
+  const parent = useAsync(() => source && parentId ? ds.getRecord(source, parentId) : Promise.resolve(undefined), [ds, source, parentId]);
+  if (source && parentId && parent.error) return <ErrorMessage error={parent.error} />;
+  if (source && parentId && parent.data?.id !== parentId) return <p>{t('common.loading')}</p>;
+  const parentEntity = findEntity(workspace.config, source ?? undefined);
   if (!entity) return <p>{t('app.notFound')}</p>;
+  const receipt = parent.data && parentEntity && receiptDefaults(parent.data, parentEntity, entity, todayIso());
+  const parentUrl = `${base}/e/${source}/${parentId}`;
   const fields = entity.fields.filter((f) => !isReadOnlyField(f));
   return (
     <div className="page narrow">
       <h1>{t('record.newTitle', { entity: entity.label })}</h1>
-      <DynamicForm fields={fields} config={workspace.config} entityKey={entity.key} ds={ds} submitLabel={t('common.create')}
-        onCancel={() => navigate(-1)}
+      {receipt && <p><Link to={parentUrl}>{parent.data?.title}</Link></p>}
+      <DynamicForm key={parentId ?? entity.key} initialData={receipt?.data} fields={fields} config={workspace.config} entityKey={entity.key} ds={ds} submitLabel={t('common.create')}
+        onCancel={() => receipt ? navigate(parentUrl, { replace: true }) : navigate(-1)}
         onSubmit={async (data) => {
           const created = await ds.createRecord(entity.key, data, idempotencyKey);
-          navigate(`${base}/e/${entity.key}/${created.id}`, { replace: true });
+          navigate(receipt && data[receipt.via] === parentId ? parentUrl : `${base}/e/${entity.key}/${created.id}`, { replace: true });
         }} />
     </div>
   );
@@ -148,6 +159,7 @@ export function RecordPage() {
   const { id = '' } = useParams();
   const { ds, workspace, base } = useWorkspace();
   const navigate = useNavigate();
+  const canRecordMoney = useCanMoney('record');
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [actionError, setActionError] = useState<unknown>();
@@ -167,7 +179,16 @@ export function RecordPage() {
   const perms = workspace.permissions;
   const config = workspace.config;
   const visibleFields = entity.fields.filter((f) => f.key in r.data || !f.restricted);
-
+  const mapping = r.payment === undefined ? entity.payment : r.payment;
+  const paymentFields = visibleFields.filter(f => f.key === mapping?.total || f.key === mapping?.received || f.key === mapping?.balance);
+  const detailFields = visibleFields.filter(f => !paymentFields.includes(f));
+  const rollup = entity.fields.find(f => f.key === mapping?.received)?.rollup;
+  const query = new URLSearchParams({ source: entity.key, record: id });
+  const receiptUrl = rollup ? `${base}/e/${rollup.entity}/new?${query}` : `${base}/money?${query}`;
+  const deliveryUrl = (to: string) => `${base}/inventory/delivery/${entity.key}/${id}/${to}`;
+  const canTakePayment = r.canRecordPayment ?? (rollup ? canEntity(perms, rollup.entity, 'create')
+    : canRecordMoney && (!mapping || canEntity(perms, entity.key, 'update')));
+  const paymentLabel = t(mapping?.outgoing ? 'money.kind.PAYMENT_OUT' : 'inv.recordPayment');
   async function move(to: string) {
     setActionError(undefined);
     setNotice(undefined);
@@ -177,6 +198,12 @@ export function RecordPage() {
       setNotice(result.approval ? t('record.sentForApproval') : t('record.moved', { stage: stageLabel(config, entity!.key, to) }));
       await record.reload();
     } catch (e) {
+      if (isApiError(e)) {
+        if (e.code === 'PAYMENT_OUTSTANDING' && canTakePayment) { navigate(receiptUrl); return; }
+        if (e.fieldErrors.some(issue => issue.path === 'materials')) {
+          navigate(deliveryUrl(to), { state: { comment } }); return;
+        }
+      }
       setActionError(e);
     }
   }
@@ -204,6 +231,19 @@ export function RecordPage() {
       {notice && <p className="alert success" role="status">{notice}</p>}
       <ErrorMessage error={actionError} />
 
+      {!editing && paymentFields.length > 0 && (
+        <dl className="cash-strip job-amounts" aria-label={t('record.paymentSummary')}>
+          {paymentFields.map((f) => (
+            <div key={f.key}>
+              <dt>{f.label}</dt>
+              <dd><FieldValue config={config} entityKey={entity.key} field={f} value={r.data[f.key]} /></dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {!editing && (mapping || entity.workflow) && canTakePayment && <p>
+        <Link to={receiptUrl} className="button">{paymentLabel}</Link>
+      </p>}
       <div className="detail-grid">
         <section className="card">
           <div className="section-head">
@@ -233,7 +273,7 @@ export function RecordPage() {
               }} />
           ) : (
             <dl className="field-values">
-              {visibleFields.map((f) => (
+              {detailFields.map((f) => (
                 <div key={f.key}>
                   <dt>{f.label}</dt>
                   <dd><FieldValue config={config} entityKey={entity.key} field={f} value={r.data[f.key]} /></dd>
@@ -257,11 +297,23 @@ export function RecordPage() {
                 <ul className="transition-list">
                   {transitions.data.map((tr) => {
                     const missing = tr.missingFields.map((k) => entity.fields.find((f) => f.key === k)?.label ?? k);
+                    const materials = tr.reviewMaterials;
+                    const payment = tr.paymentRequired;
+                    const needsQuote = payment && mapping && Number(r.data[mapping.total] ?? 0) <= 0;
                     return (
                       <li key={tr.to}>
-                        <button type="button" className="primary" disabled={!tr.allowed || missing.length > 0 || !!r.pendingApproval}
-                          onClick={() => move(tr.to)}>
-                          {tr.label}
+                        <button type="button" className="primary"
+                          disabled={!tr.allowed || (missing.length > 0 && !payment) || !!r.pendingApproval
+                            || (payment && (needsQuote ? !canEntity(perms, entity.key, 'update') : !canTakePayment))}
+                          onClick={() => {
+                            if (materials) navigate(deliveryUrl(tr.to), { state: { comment } });
+                            else if (needsQuote) setEditing(true);
+                            else if (payment) navigate(receiptUrl);
+                            else void move(tr.to);
+                          }}>
+                          {materials ? t('delivery.select', { action: tr.label }) : needsQuote
+                            ? t('delivery.enterQuote', { field: entity.fields.find(f => f.key === mapping?.total)?.label ?? t('f.amount') })
+                            : payment ? paymentLabel : tr.label}
                         </button>
                         {tr.requiresApproval && <span className="badge warn">{t('record.needsApproval')}</span>}
                         {!tr.allowed && <small className="muted">{t('record.notAllowed')}</small>}

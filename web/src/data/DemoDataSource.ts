@@ -29,6 +29,7 @@ import type {
   Workspace,
 } from '../api/types';
 import { evaluateFormula } from '../config/formula';
+import { stockDecimals } from '../config/stockUnits';
 import { entityWorkflow, findEntity, optionLabel, stageLabel } from '../config/helpers';
 import type { DataSource } from './DataSource';
 
@@ -253,11 +254,26 @@ export class DemoDataSource implements DataSource {
       label: t.label ?? stageLabel(this.config, entity, t.to),
       requiresApproval: false,
       allowed: true,
+      reviewMaterials: this.config.modules?.includes('inventory') && this.stageAction(entity, t.to) === 'deliver',
+      paymentRequired: this.stageAction(entity, t.to) === 'settle' && this.outstanding(entity, data),
       missingFields: (t.requiredFields ?? []).filter((k) => isEmpty(data[k]) || data[k] === false),
     }));
   }
 
-  async transition(entity: string, id: string, to: string, comment?: string): Promise<TransitionResult> {
+  private stageAction(entity: string, key: string) {
+    const stage = entityWorkflow(this.config, entity)?.stages.find(s => s.key === key);
+    if (stage?.action) return stage.action;
+    if (['paid', 'fullyPaid', 'settled'].includes(key)) return 'settle';
+    if (['cancelled','canceled','rejected','failed','void','voided','lost','archived'].includes(key)) return 'none';
+    return stage?.terminal || ['delivered','completed','done','fulfilled'].includes(key) ? 'deliver' : 'none';
+  }
+
+  private outstanding(entity: string, data: Record<string, unknown>) {
+    const mapping = this.entity(entity).payment;
+    return !!mapping && (!(Number(data[mapping.total]) > 0) || Number(data[mapping.received] ?? 0) < Number(data[mapping.total]));
+  }
+
+  async transition(entity: string, id: string, to: string, comment?: string, materials?: Record<string, number>): Promise<TransitionResult> {
     const options = await this.getTransitions(entity, id);
     const option = options.find((o) => o.to === to);
     if (!option) throw new ApiError(422, 'TRANSITION_NOT_ALLOWED', 'Transition not allowed');
@@ -266,6 +282,22 @@ export class DemoDataSource implements DataSource {
         option.missingFields.map((k) => ({ path: `data.${k}`, message: 'is required' })));
     }
     const r = this.find(entity, id);
+    if (option.paymentRequired) throw new ApiError(422, 'PAYMENT_OUTSTANDING', 'Record the outstanding payment first');
+    if (option.reviewMaterials && !materials) throw new ApiError(422, 'VALIDATION_FAILED', 'Review the materials used');
+    const lines = Object.entries(materials ?? {});
+    if (lines.length && !option.reviewMaterials) throw new ApiError(422, 'VALIDATION_FAILED', 'Materials require delivery');
+    for (const [itemId, qty] of lines) {
+      const item = await this.getItem(itemId);
+      const unit = this.config.units?.find(u => u.code === item.unit);
+      const decimals = stockDecimals(item.unit, unit?.decimals);
+      if (!(qty > 0) || !Number.isFinite(qty) || Number(qty.toFixed(decimals)) !== qty
+        || (!this.config.inventory?.allowNegativeStock && qty > item.balance)) {
+        throw new ApiError(422, 'INVALID_QUANTITY', 'Check the quantity and available stock');
+      }
+    }
+    for (const [itemId, quantity] of lines) {
+      await this.createMovement({itemId, quantity, type: 'ISSUE', recordId: id}, `delivery:${id}:${r.version}:${itemId}`);
+    }
     const from = r.stage;
     r.stage = to;
     r.version += 1;
@@ -394,10 +426,12 @@ export class DemoDataSource implements DataSource {
   }
 
   async createItem(body: CreateItemRequest) {
-    if (this.items.some((i) => i.sku === body.sku)) {
+    const id = this.id();
+    const sku = body.sku?.trim() || `MAT-${id.toUpperCase()}`;
+    if (this.items.some((i) => i.sku === sku)) {
       throw new ApiError(422, 'VALIDATION_FAILED', 'Validation failed', [{ path: 'sku', message: 'already exists' }]);
     }
-    const item: Item = { id: this.id(), sku: body.sku, name: body.name, unit: body.unit, category: body.category ?? null,
+    const item: Item = { id, sku, name: body.name, unit: body.unit, category: body.category ?? null,
       lowStockThreshold: body.lowStockThreshold ?? null, balance: 0, lowStock: false, data: body.data ?? {} };
     item.lowStock = item.lowStockThreshold !== null && item.balance <= item.lowStockThreshold;
     this.items.push(item);
@@ -406,20 +440,31 @@ export class DemoDataSource implements DataSource {
 
   async createMovement(body: MovementRequest, idempotencyKey: string): Promise<MovementResult> {
     const previous = this.movementKeys.get(idempotencyKey);
-    if (previous) return previous;
     const item = await this.getItem(body.itemId);
+    if (previous) {
+      const movement = previous.movement;
+      const original = movement.type === 'COUNT' ? movement.balanceAfter : movement.type === 'ISSUE' ? -movement.quantity : movement.quantity;
+      if (movement.type !== body.type || movement.itemId !== body.itemId || original !== body.quantity) {
+        throw new ApiError(409, 'CONFLICT', 'This key was already used for a different movement');
+      }
+      return { movement, balance: item.balance };
+    }
     const unit = this.config.units?.find((u) => u.code === item.unit);
-    const decimals = unit ? unit.decimals ?? 2 : 4;
+    if (body.type === 'COUNT' && body.expectedBalance !== undefined && item.balance !== body.expectedBalance) {
+      throw new ApiError(409, 'CONFLICT', 'Stock changed since this count was opened. Check the current balance and enter a fresh count.');
+    }
+    const decimals = stockDecimals(item.unit, unit?.decimals);
+    if (body.type === 'COUNT' && body.quantity < 0) throw new ApiError(422, 'VALIDATION_FAILED', 'Remaining stock must be zero or positive');
     if (!Number.isFinite(body.quantity) || Number(body.quantity.toFixed(decimals)) !== body.quantity) {
       throw new ApiError(422, 'VALIDATION_FAILED', 'Invalid stock quantity', [
         { path: 'quantity', message: `unit '${item.unit}' allows at most ${decimals} decimal places` },
       ]);
     }
-    const delta = body.type === 'ISSUE' ? -body.quantity : body.quantity;
+    const delta = body.type === 'COUNT' ? Number((body.quantity - item.balance).toFixed(decimals)) : body.type === 'ISSUE' ? -body.quantity : body.quantity;
     if (item.balance + delta < 0 && !this.config.inventory?.allowNegativeStock) {
       throw new ApiError(422, 'INSUFFICIENT_STOCK', `Only ${item.balance} ${item.unit} in stock`);
     }
-    item.balance = Math.round((item.balance + delta) * 10000) / 10000;
+    item.balance = Number((item.balance + delta).toFixed(decimals));
     item.lowStock = item.lowStockThreshold !== null && item.balance <= item.lowStockThreshold;
     const movement: Movement = { id: this.id(), itemId: item.id, type: body.type, quantity: delta, balanceAfter: item.balance,
       reason: body.reason ?? null, recordId: body.recordId ?? null, createdBy: 'demo-owner', createdAt: new Date().toISOString() };

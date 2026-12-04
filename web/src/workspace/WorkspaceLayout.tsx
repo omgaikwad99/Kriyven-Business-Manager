@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { BusinessSummary } from '../api/types';
-import { canInventory, hasModule } from '../config/helpers';
+import { canEntity, canInventory, hasModule } from '../config/helpers';
 import { useAuth } from '../auth/AuthContext';
 import { LanguageSwitcher } from '../components/Public';
 import { VerifyEmailBanner } from '../features/AccountPages';
@@ -30,7 +30,10 @@ export function WorkspaceLayout() {
     if (!demo) ds.listBusinesses().then(setBusinesses).catch(() => setBusinesses([]));
   }, [ds, demo]);
 
-  const entities = config.entities.filter((e) => permissions.entities[e.key]?.includes('read'));
+  const entities = config.entities.filter((e) => canEntity(permissions, e.key, 'read'));
+  const partyKeys = config.money?.partyEntities ?? [];
+  const contacts = entities.filter((e) => partyKeys.includes(e.key));
+  const work = entities.filter((e) => !partyKeys.includes(e.key));
   const dashboards = hasModule(config, 'dashboards') ? config.dashboards ?? [] : [];
   const showInventory = hasModule(config, 'inventory') && canInventory(permissions, 'read');
   const showReports = hasModule(config, 'reports') && (config.reports?.length ?? 0) > 0;
@@ -90,27 +93,33 @@ export function WorkspaceLayout() {
       {!demo && auth.me && auth.me.user.emailVerified === false && <VerifyEmailBanner email={auth.me.user.email} />}
       <div className="app-body">
         <nav id="app-nav" className={`app-nav${menuOpen ? ' open' : ''}`} aria-label={t('app.mainNav')}>
-          {dashboards.length > 0 && (
-            <>
-              <h2>{t('app.dashboards')}</h2>
-              {dashboards.map((d) => (
-                <NavLink key={d.key} to={`${base}/dashboards/${d.key}`}>{d.label}</NavLink>
-              ))}
-            </>
-          )}
-          <h2>{t('app.records')}</h2>
-          {entities.map((e) => (
+          <h2>{t('workspace.overview')}</h2>
+          {dashboards.map((d) => (
+            <NavLink key={d.key} to={`${base}/dashboards/${d.key}`}>{d.label === 'Today' ? t('workspace.businessOverview') : d.label}</NavLink>
+          ))}
+          {showReports && <NavLink to={`${base}/reports`}>{term('reports')}</NavLink>}
+          <NavLink to={`${base}/assistant`}>{t('nav2.assistant')}</NavLink>
+          {contacts.length > 0 && <h2>{t('workspace.contacts')}</h2>}
+          {contacts.map((e) => (
             <NavLink key={e.key} to={`${base}/e/${e.key}`}>{e.pluralLabel}</NavLink>
           ))}
-          <h2>{t('app.manage')}</h2>
-          <NavLink to={`${base}/assistant`}>{t('nav2.assistant')}</NavLink>
-          {showMoney && <NavLink to={`${base}/money`}>{t('nav2.money')}</NavLink>}
+          {work.length > 0 && <h2>{t('workspace.work')}</h2>}
+          {work.map((e) => {
+            const parent = entities.find((p) => p.fields.some((f) =>
+              f.rollup?.entity === e.key && e.fields.some((child) => child.key === f.rollup?.field && child.type === 'money')));
+            return <NavLink key={e.key} to={`${base}/e/${e.key}`}>
+              {parent ? t('workspace.related', { records: e.pluralLabel, parent: parent.label }) : e.pluralLabel}
+            </NavLink>;
+          })}
+          {showMoney && <h2>{t('workspace.accounts')}</h2>}
+          {showMoney && <NavLink to={`${base}/money`}>{t('workspace.ledger')}</NavLink>}
           {showMoney && <NavLink to={`${base}/invoices`}>{t('nav2.invoices')}</NavLink>}
+          {(showInventory || showScan) && <h2>{t('workspace.stock')}</h2>}
           {showInventory && <NavLink to={`${base}/inventory`}>{term('items')}</NavLink>}
           {showScan && <NavLink to={`${base}/purchases`}>{t('nav2.scan')}</NavLink>}
+          <h2>{t('workspace.inbox')}</h2>
           {showApprovals && <NavLink to={`${base}/approvals`}>{term('approvals')}</NavLink>}
           <NavLink to={`${base}/notifications`}>{term('notifications')}</NavLink>
-          {showReports && <NavLink to={`${base}/reports`}>{term('reports')}</NavLink>}
           <NavLink to={`${base}/settings`}>{term('settings')}</NavLink>
           {!demo && auth.me?.user.platformAdmin && <NavLink to="/platform">{t('nav2.platform')}</NavLink>}
         </nav>
@@ -129,7 +138,7 @@ export function WorkspaceHome() {
   const { config, permissions } = workspace;
   useEffect(() => {
     const dash = hasModule(config, 'dashboards') ? config.dashboards?.[0] : undefined;
-    const entity = config.entities.find((e) => permissions.entities[e.key]?.includes('read'));
+    const entity = config.entities.find((e) => canEntity(permissions, e.key, 'read'));
     if (dash) navigate(`${base}/dashboards/${dash.key}`, { replace: true });
     else if (entity) navigate(`${base}/e/${entity.key}`, { replace: true });
     else navigate(`${base}/settings`, { replace: true });

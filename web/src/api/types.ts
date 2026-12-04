@@ -51,7 +51,15 @@ export interface FieldDef {
   rollup?: RollupDef;
 }
 
+export interface PaymentDef {
+  total: string;
+  received: string;
+  balance: string;
+  outgoing?: boolean;
+}
+
 export interface EntityDef {
+  payment?: PaymentDef;
   key: string;
   label: string;
   pluralLabel: string;
@@ -61,6 +69,7 @@ export interface EntityDef {
 }
 
 export interface StageDef {
+  action?: 'deliver' | 'settle' | 'none';
   key: string;
   label: string;
   terminal?: boolean;
@@ -340,6 +349,8 @@ export interface Proposal {
 }
 
 export interface RecordDto {
+  payment?: PaymentDef | null;
+  canRecordPayment?: boolean;
   id: string;
   entity: string;
   title: string;
@@ -369,6 +380,8 @@ export interface RecordQuery {
 }
 
 export interface TransitionOption {
+  paymentRequired?: boolean;
+  reviewMaterials?: boolean;
   to: string;
   label: string;
   requiresApproval: boolean;
@@ -453,7 +466,7 @@ export interface ItemQuery {
 }
 
 export interface CreateItemRequest {
-  sku: string;
+  sku?: string;
   name: string;
   unit: string;
   category?: string;
@@ -462,9 +475,10 @@ export interface CreateItemRequest {
   data?: Record<string, unknown>;
 }
 
-export type MovementType = 'RECEIPT' | 'ISSUE' | 'ADJUSTMENT';
+export type MovementType = 'RECEIPT' | 'ISSUE' | 'ADJUSTMENT' | 'COUNT';
 
 export interface MovementRequest {
+  expectedBalance?: number;
   itemId: string;
   type: MovementType;
   quantity: number;

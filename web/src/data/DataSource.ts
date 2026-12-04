@@ -40,7 +40,7 @@ export interface DataSource {
   updateRecord(entity: string, id: string, data: Record<string, unknown>, version: number): Promise<RecordDto>;
   deleteRecord(entity: string, id: string): Promise<void>;
   getTransitions(entity: string, id: string): Promise<TransitionOption[]>;
-  transition(entity: string, id: string, to: string, comment?: string): Promise<TransitionResult>;
+  transition(entity: string, id: string, to: string, comment?: string, materials?: Record<string, number>): Promise<TransitionResult>;
   getHistory(entity: string, id: string): Promise<AuditEvent[]>;
   getRelated(entity: string, id: string): Promise<RelatedGroup[]>;
 
