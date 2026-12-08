@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  */
 final class MockBusinessAi {
 
-    static final Set<String> UNIT_WORDS = Set.of("kg", "g", "gm", "gram", "grams", "l", "ltr", "litre", "liter", "litres",
+    static final Set<String> UNIT_WORDS = Set.of("kg", "g", "gm", "gram", "grams", "mg", "milligram", "milligrams", "l", "ltr", "litre", "liter", "litres",
             "ml", "pc", "pcs", "piece", "pieces", "nos", "no", "box", "boxes", "bag", "bags", "m", "mtr", "metre", "meter",
             "sqft", "ft", "dozen", "pack", "packs", "packet", "packets", "roll", "rolls", "sheet", "sheets", "ream", "reams",
             "unit", "units", "bundle", "bundles", "ton", "tons", "tonne", "quintal", "bottle", "bottles", "can", "cans");
@@ -47,10 +47,11 @@ final class MockBusinessAi {
             + "?\\s*(?:diye|de diye|diya|bheje|bheja|de)$");
     private static final Pattern HI_GOT = Pattern.compile("^(.+?)\\s+se\\s+" + CURRENCY + "?\\s*" + AMOUNT + "\\s*" + CURRENCY
             + "?\\s*(?:mile|mila|liye|liya|aaye|aaya)$");
+    private static final String STOCK_QUANTITY = "(\\d+(?:\\.\\d{1,6})?)";
     private static final Pattern STOCK_IN = Pattern.compile(
-            "^(?:received|got|bought|purchased|add|added|stock in|aaya|aaye|aayi|mila|kharida|kharide)\\s+" + AMOUNT + "\\s+(.+)$");
+            "^(?:received|got|bought|purchased|add|added|stock in|aaya|aaye|aayi|mila|kharida|kharide)\\s+" + STOCK_QUANTITY + "\\s+(.+)$");
     private static final Pattern STOCK_OUT = Pattern.compile(
-            "^(?:used|issued|sold|consumed|took|stock out|gaya|gaye|becha|beche|lagaya|lagaye)\\s+" + AMOUNT + "\\s+(.+)$");
+            "^(?:used|issued|sold|consumed|took|stock out|gaya|gaye|becha|beche|lagaya|lagaye)\\s+" + STOCK_QUANTITY + "\\s+(.+)$");
     private static final Pattern NEW_RECORD = Pattern.compile("^(?:new|add|create|naya|nayi|naye)\\s+(.+)$");
 
     private MockBusinessAi() {

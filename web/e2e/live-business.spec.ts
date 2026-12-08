@@ -36,6 +36,63 @@ async function signIn(page: Page, owner: Owner, path: string) {
   await page.goto(`/app/${owner.businessId}${path}`);
 }
 
+for (const profile of ['printing', 'construction', 'retail', 'other']) {
+  test(`${profile} stock purchase prompts for price and reconciles with the dashboard`, async ({ page, request }) => {
+    const owner = await registerOwner(request, profile);
+    const unit = profile === 'construction' ? 'nos' : 'pcs';
+    await api(request, owner, 'post', '/items', { sku: 'QA-01', name: 'QA Supplies', unit });
+    const base = `/app/${owner.businessId}`;
+    await signIn(page, owner, '/inventory');
+    const item = page.getByRole('row', { name: /QA Supplies/ });
+    await item.getByRole('button', { name: /movement/i }).click();
+    await page.getByLabel('Quantity', { exact: true }).fill('10');
+    await page.getByRole('button', { name: 'Record purchase', exact: true }).click();
+    await expect(page.getByLabel(/^Qty/)).toHaveValue('10');
+    await page.getByLabel('Supplier', { exact: true }).fill('QA Supplier');
+    const rate = page.getByRole('spinbutton', { name: /^Rate/ });
+    await expect(rate).toHaveAttribute('required', '');
+    await rate.fill('20');
+    await page.getByLabel(/^Paid now/).fill('80');
+    await page.getByRole('button', { name: 'Confirm purchase' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Supplier bill recorded' })).toBeVisible();
+    await page.goto(base + '/inventory');
+    await expect(item.getByText(/^10\s/)).toBeVisible();
+    await page.goto(base);
+    const cash = page.locator('dl.cash-strip');
+    await expect(cash.locator('div').filter({ has: page.getByText('Money out', { exact: true }) }).locator('dd')).toHaveText('₹80.00');
+    await expect(cash.locator('div').filter({ has: page.getByText('To pay', { exact: true }) }).locator('dd')).toHaveText('₹120.00');
+  });
+}
+
+test('a delivered print job opens its receipt and the ledger tracks the remaining balance', async ({ page, request }) => {
+  const owner = await registerOwner(request, 'printing');
+  const base = `/app/${owner.businessId}`;
+  const customer = await api(request, owner, 'post', '/entities/customer/records', { data: { name: 'QA Customer' } });
+  const job = await api(request, owner, 'post', '/entities/job/records', {
+    data: { title: 'QA Visiting Cards', customer: customer.id, quotedAmount: 2500, designApproved: true },
+  });
+  for (const to of ['quoted', 'advanceReceived', 'designing', 'customerApproval', 'printing', 'delivered']) {
+    await api(request, owner, 'post', `/entities/job/records/${job.id}/transitions`, to === 'delivered' ? { to, materials: {} } : { to });
+  }
+  await api(request, owner, 'post', '/entities/payment/records', {
+    data: { receiptNo: 'QA-1', job: job.id, amount: 2000, paidOn: new Date().toISOString().slice(0, 10) },
+  });
+  await signIn(page, owner, '/money');
+  const collect = page.locator('.stat').filter({ has: page.getByText('To collect', { exact: true }) });
+  await expect(collect).toContainText('₹500.00');
+  const path = `${base}/e/job/${job.id}`;
+  await page.goto(path);
+  await page.locator('.transition-list').getByRole('link', { name: 'Record payment received' }).click();
+  await expect(page.getByLabel(/^Print job/)).toHaveValue(job.id);
+  await expect(page.getByLabel(/^Amount/)).toHaveValue('500');
+  await page.getByLabel(/^Receipt no/).fill('QA-2');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole('button', { name: 'Mark fully paid' })).toBeEnabled();
+  await page.goto(base + '/money');
+  await expect(collect).toContainText('₹0.00');
+});
+
 test('a retail order returns from stock review and from collecting a partial payment', async ({ page, request }) => {
   const owner = await registerOwner(request, 'retail');
   const customer = await api(request, owner, 'post', '/entities/customer/records', { data: { name: 'Ravi Stores' } });
@@ -136,7 +193,7 @@ test('photo of a bill becomes stock after review; assistant and voice entry use 
   });
   await expect(page.getByRole('heading', { name: 'Check and confirm' })).toBeVisible();
   await expect(page.getByLabel('Supplier', { exact: true })).toHaveValue('Shree Traders');
-  await page.getByRole('button', { name: 'Add to stock' }).click();
+  await page.getByRole('button', { name: 'Confirm purchase' }).click();
   await expect(page.getByText('Added to stock: 2 lines, total ₹1020.')).toBeVisible();
 
   await page.goto(`/app/${owner.businessId}/inventory`);

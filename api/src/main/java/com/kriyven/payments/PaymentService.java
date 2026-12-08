@@ -179,7 +179,7 @@ public class PaymentService {
         }
         JsonNode link = event.path("payload").path("payment_link").path("entity");
         JsonNode payment = event.path("payload").path("payment").path("entity");
-        Optional<InvoiceRef> inv = invoices.refByPaymentLink(link.path("id").asText(""))
+        Optional<InvoiceRef> inv = invoices.refByPaymentLink(link.path("id").asText(""), true)
                 .filter(i -> i.businessId().equals(businessId));
         if (inv.isEmpty()) {
             log.warn("Razorpay webhook for unknown payment link in business {}", businessId);
@@ -196,7 +196,7 @@ public class PaymentService {
         if (!mockMode()) {
             throw ApiException.notFound("Payment link");
         }
-        InvoiceRef inv = invoices.refByPaymentLink(linkId).orElseThrow(() -> ApiException.notFound("Payment link"));
+        InvoiceRef inv = invoices.refByPaymentLink(linkId, true).orElseThrow(() -> ApiException.notFound("Payment link"));
         if (!"ISSUED".equals(inv.status())) {
             throw ApiException.unprocessable("INVOICE_CANCELLED", "This invoice was cancelled");
         }
@@ -209,7 +209,7 @@ public class PaymentService {
     }
 
     public Optional<InvoiceRef> mockLink(String linkId) {
-        return mockMode() ? invoices.refByPaymentLink(linkId) : Optional.empty();
+        return mockMode() ? invoices.refByPaymentLink(linkId, false) : Optional.empty();
     }
 
     private void recordPayment(InvoiceRef inv, BigDecimal amount, String externalRef) {

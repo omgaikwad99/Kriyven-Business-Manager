@@ -10,12 +10,53 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Money ledger, GST invoices, sending, public invoice page and (mock) online payment. */
 class MoneyAndInvoiceTest extends FeatureTestSupport {
 
     private static final String SELLER_GSTIN = gstin("27", "ABCDE1234F");
     private static final String BUYER_OTHER_STATE = gstin("29", "PQRST6789K");
+
+    @ParameterizedTest
+    @CsvSource({"printing,job,title,quotedAmount,customer", "construction,project,name,contractValue,buyer",
+            "retail,order,orderNo,amount,customer", "other,workItem,title,amount,customer"})
+    void ledgerIncludesWorkBeforeInvoicingAndCountsEachPaymentOnce(String profile, String entity, String title,
+                                                                  String total, String partyEntity) throws Exception {
+        Session owner = register(profile);
+        String party = createId(owner, partyEntity, Map.of("name", "Meera Textiles"));
+        String work = createId(owner, entity, Map.of(title, "QA work", total, 2500, partyEntity, party));
+        String ledger = base(owner) + "/money";
+        String today = get(ledger + "/summary", owner).at("/to").asText();
+        assertThat(get(ledger + "/summary", owner).at("/totalReceivable").decimalValue()).isEqualByComparingTo("2500");
+        String milestone = profile.equals("construction") ? createId(owner, "milestone",
+                Map.of("name", "First installment", "project", work, "installmentDue", 2500)) : null;
+        for (int amount : List.of(2000, 500)) {
+            if (profile.equals("printing")) {
+                createId(owner, "payment", Map.of("receiptNo", "R-" + amount, "job", work, "amount", amount, "paidOn", today));
+            } else if (profile.equals("construction")) {
+                createId(owner, "customerInstallment", Map.of("refNo", "R-" + amount, "project", work, "milestone", milestone,
+                        "amount", amount, "receivedOn", today));
+            } else {
+                var result = post(ledger + "/entries", owner, Map.of("kind", "PAYMENT_IN", "partyRecordId", party,
+                        "recordId", work, "amount", amount));
+                assertThat(result.status()).isEqualTo(201);
+            }
+            String due = amount == 2000 ? "500" : "0";
+            var summary = get(ledger + "/summary", owner);
+            assertThat(summary.at("/totalReceivable").decimalValue()).isEqualByComparingTo(due);
+            assertThat(summary.at("/cashIn").decimalValue()).isEqualByComparingTo(amount == 2000 ? "2000" : "2500");
+            if (amount == 2000) {
+                var balance = find(get(ledger + "/parties", owner).body(), "partyName", "Meera Textiles");
+                assertThat(balance.path("receivable").decimalValue()).isEqualByComparingTo(due);
+                var invoice = post(base(owner) + "/invoices", owner, Map.of("buyer", Map.of("partyRecordId", party),
+                        "recordId", work, "lines", List.of(Map.of("description", "QA work", "quantity", 1, "unitPrice", 2500))));
+                assertThat(invoice.status()).as(invoice.body().toString()).isEqualTo(201);
+                assertThat(get(ledger + "/summary", owner).at("/totalReceivable").decimalValue()).isEqualByComparingTo(due);
+            }
+        }
+    }
 
     private Session gstBusiness() throws Exception {
         Session owner = register("other");
@@ -24,6 +65,19 @@ class MoneyAndInvoiceTest extends FeatureTestSupport {
         assertThat(profile.status()).as(profile.body().toString()).isEqualTo(200);
         assertThat(profile.at("/stateCode").asText()).isEqualTo("27");
         return owner;
+    }
+
+    @Test
+    void ledgerCreditsTheWorkAdvanceToTheBuyerAssignedAtInvoicing() throws Exception {
+        Session owner = register("other");
+        String order = createId(owner, "workItem", Map.of("title", "Walk-in order", "amount", 2500, "advance", 2000));
+        var invoice = post(base(owner) + "/invoices", owner, Map.of("buyer", Map.of("name", "Meera Textiles"),
+                "recordId", order, "lines", List.of(Map.of("description", "Work", "quantity", 1, "unitPrice", 2500))));
+        assertThat(invoice.status()).isEqualTo(201);
+        var summary = get(base(owner) + "/money/summary", owner);
+        assertThat(summary.at("/totalReceivable").decimalValue()).isEqualByComparingTo("500");
+        var party = find(get(base(owner) + "/money/parties", owner).body(), "partyName", "Meera Textiles");
+        assertThat(party.path("receivable").decimalValue()).isEqualByComparingTo("500");
     }
 
     @Test
@@ -48,6 +102,27 @@ class MoneyAndInvoiceTest extends FeatureTestSupport {
         assertThat(totals.at("/cashIn").decimalValue()).isEqualByComparingTo("4850");
         assertThat(totals.at("/net").decimalValue()).isEqualByComparingTo("4850");
         assertThat(totals.at("/jobPaymentsIn").decimalValue()).isEqualByComparingTo("100");
+    }
+
+    @Test
+    void cancellingAnInvoiceReturnsTheExactMilligramIssued() throws Exception {
+        Session owner = register("printing");
+        String ink = itemId(owner, "INK", "Ink", "kg");
+        assertThat(post(base(owner) + "/stock/movements", owner, Map.of("itemId", ink, "type", "RECEIPT", "quantity", 1)).status())
+                .isEqualTo(201);
+        var lines = List.of(Map.of("itemId", ink, "quantity", new java.math.BigDecimal("0.000001"), "unitPrice", 1000000));
+        var issued = post(base(owner) + "/invoices", owner, Map.of("buyer", Map.of("name", "Walk-in"),
+                "deductStock", true, "lines", lines));
+        assertThat(issued.status()).as(issued.body().toString()).isEqualTo(201);
+        assertThat(issued.at("/lines/0/quantity").decimalValue()).isEqualByComparingTo("0.000001");
+        assertThat(item(owner, ink).path("balance").decimalValue()).isEqualByComparingTo("0.999999");
+        var mismatch = post(base(owner) + "/invoices", owner, Map.of("buyer", Map.of("name", "Walk-in"),
+                "deductStock", true, "lines", List.of(Map.of("itemId", ink, "quantity", 1, "unit", "mg", "unitPrice", 1))));
+        assertThat(mismatch.status()).isEqualTo(422);
+        assertThat(mismatch.at("/errors/0/path").asText()).isEqualTo("lines[0].unit");
+        assertThat(post(base(owner) + "/invoices/" + issued.at("/id").asText() + "/cancel", owner, Map.of("reason", "Correction"))
+                .at("/status").asText()).isEqualTo("CANCELLED");
+        assertThat(item(owner, ink).path("balance").decimalValue()).isEqualByComparingTo("1");
     }
 
     @Test

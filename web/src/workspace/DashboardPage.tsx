@@ -27,7 +27,8 @@ function CashSummary() {
         </div>
         <div><dt>{t('money.cashOut')}</dt><dd>{formatMoney(summary.data.cashOut)}</dd></div>
         <div><dt>{t('money.net')}</dt><dd>{formatMoney(summary.data.net)}</dd></div>
-        <div><dt>{t('purchase.currentDue')}</dt><dd>{formatMoney(summary.data.totalPayable)}</dd></div>
+        <div><dt>{t('money.receivable')}</dt><dd>{formatMoney(summary.data.totalReceivable)}</dd></div>
+        <div><dt>{t('money.payable')}</dt><dd>{formatMoney(summary.data.totalPayable)}</dd></div>
       </dl>}
     </section>
   );

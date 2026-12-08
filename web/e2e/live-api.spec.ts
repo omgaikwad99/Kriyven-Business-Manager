@@ -48,14 +48,14 @@ test('seeded pilot owner sees the printing dashboard and staff cannot see margin
   await page.getByLabel('Email').fill('owner@printing.demo');
   await page.getByLabel('Password').fill('demo-pass-123');
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Business overview' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Total margin' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Log out' }).click();
   await page.getByLabel('Email').fill('staff@printing.demo');
   await page.getByLabel('Password').fill('demo-pass-123');
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Business overview' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Open jobs' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Total margin' })).toHaveCount(0);
 });

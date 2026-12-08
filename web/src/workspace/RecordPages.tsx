@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isApiError } from '../api/client';
 import type { EntityDef, RecordDto } from '../api/types';
-import { canEntity, entityWorkflow, findEntity, isReadOnlyField, listFields, receiptDefaults, stageLabel } from '../config/helpers';
+import { canEntity, entityWorkflow, findEntity, findStage, isReadOnlyField, listFields, receiptDefaults, stageLabel } from '../config/helpers';
 import { DynamicForm } from '../components/DynamicForm';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { FieldValue } from '../components/FieldValue';
@@ -298,25 +298,27 @@ export function RecordPage() {
                   {transitions.data.map((tr) => {
                     const missing = tr.missingFields.map((k) => entity.fields.find((f) => f.key === k)?.label ?? k);
                     const materials = tr.reviewMaterials;
-                    const payment = tr.paymentRequired;
+                    const stageAction = findStage(config, entity.key, tr.to)?.action;
+                    const settles = stageAction ? stageAction === 'settle' : ['paid', 'fullyPaid', 'settled'].includes(tr.to);
+                    const payment = tr.paymentRequired ?? (settles && mapping && (Number(r.data[mapping.balance]) > 0 || !Number(r.data[mapping.total])));
                     const needsQuote = payment && mapping && Number(r.data[mapping.total] ?? 0) <= 0;
+                    const openPayment = payment && !needsQuote && canTakePayment && !r.pendingApproval;
                     return (
                       <li key={tr.to}>
-                        <button type="button" className="primary"
+                        {openPayment ? <Link className="button primary" to={receiptUrl}>{paymentLabel}</Link> : <button type="button" className="primary"
                           disabled={!tr.allowed || (missing.length > 0 && !payment) || !!r.pendingApproval
                             || (payment && (needsQuote ? !canEntity(perms, entity.key, 'update') : !canTakePayment))}
                           onClick={() => {
                             if (materials) navigate(deliveryUrl(tr.to), { state: { comment } });
                             else if (needsQuote) setEditing(true);
-                            else if (payment) navigate(receiptUrl);
                             else void move(tr.to);
                           }}>
                           {materials ? t('delivery.select', { action: tr.label }) : needsQuote
                             ? t('delivery.enterQuote', { field: entity.fields.find(f => f.key === mapping?.total)?.label ?? t('f.amount') })
                             : payment ? paymentLabel : tr.label}
-                        </button>
+                        </button>}
                         {tr.requiresApproval && <span className="badge warn">{t('record.needsApproval')}</span>}
-                        {!tr.allowed && <small className="muted">{t('record.notAllowed')}</small>}
+                        {!tr.allowed && !openPayment && <small className="muted">{t('record.notAllowed')}</small>}
                         {missing.length > 0 && <small className="muted">{t('record.missingFields', { fields: missing.join(', ') })}</small>}
                       </li>
                     );

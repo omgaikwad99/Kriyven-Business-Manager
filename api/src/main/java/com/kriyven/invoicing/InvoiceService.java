@@ -10,6 +10,7 @@ import com.kriyven.inventory.InventoryRepository;
 import com.kriyven.inventory.InventoryRepository.Item;
 import com.kriyven.inventory.InventoryService;
 import com.kriyven.inventory.InventoryService.MoveInput;
+import com.kriyven.inventory.StockUnits;
 import com.kriyven.invoicing.BusinessProfileService.Profile;
 import com.kriyven.messaging.OutboxService;
 import com.kriyven.messaging.OutboxService.Channel;
@@ -347,8 +348,8 @@ public class InvoiceService {
                 .query((rs, i) -> refOf(rs)).optional();
     }
 
-    public Optional<InvoiceRef> refByPaymentLink(String linkId) {
-        return jdbc.sql("select * from invoices where payment_link_id = ?").param(linkId)
+    public Optional<InvoiceRef> refByPaymentLink(String linkId, boolean forUpdate) {
+        return jdbc.sql("select * from invoices where payment_link_id = ?" + (forUpdate ? " for update" : "")).param(linkId)
                 .query((rs, i) -> refOf(rs)).optional();
     }
 
@@ -449,8 +450,8 @@ public class InvoiceService {
             errors.add(new FieldIssue(p + ".hsnSac", "must be 4 to 8 digits"));
         }
         BigDecimal qty = l.quantity();
-        if (qty == null || qty.signum() <= 0 || qty.stripTrailingZeros().scale() > 4) {
-            errors.add(new FieldIssue(p + ".quantity", "must be positive with at most 4 decimals"));
+        if (qty == null || qty.signum() <= 0 || qty.stripTrailingZeros().scale() > 6) {
+            errors.add(new FieldIssue(p + ".quantity", "must be positive with at most 6 decimals"));
             qty = BigDecimal.ONE;
         }
         BigDecimal price = l.unitPrice();
@@ -473,6 +474,12 @@ public class InvoiceService {
         String unit = blank(l.unit()) != null ? l.unit().strip() : item != null ? item.unit() : null;
         if (unit != null && unit.length() > 40) {
             errors.add(new FieldIssue(p + ".unit", "must be at most 40 characters"));
+        } else if (item != null && deductStock) {
+            String stock = item.unit();
+            var factor = StockUnits.divisor(unit, stock, ctx.config().unit(stock).map(u -> u.label()).orElse(stock));
+            if (!BigDecimal.ONE.equals(factor)) {
+                errors.add(new FieldIssue(p + ".unit", "enter the quantity and price in " + stock + " to deduct stock"));
+            }
         }
         return new LineInput(l.itemId(), description, hsn, qty, unit, price, discount, rate);
     }

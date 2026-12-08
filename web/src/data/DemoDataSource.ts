@@ -246,6 +246,10 @@ export class DemoDataSource implements DataSource {
   }
 
   async getTransitions(entity: string, id: string): Promise<TransitionOption[]> {
+    return this.transitionOptions(entity, id);
+  }
+
+  private transitionOptions(entity: string, id: string): TransitionOption[] {
     const r = this.find(entity, id);
     const wf = entityWorkflow(this.config, entity);
     const data = this.derived(r);
@@ -274,7 +278,7 @@ export class DemoDataSource implements DataSource {
   }
 
   async transition(entity: string, id: string, to: string, comment?: string, materials?: Record<string, number>): Promise<TransitionResult> {
-    const options = await this.getTransitions(entity, id);
+    const options = this.transitionOptions(entity, id);
     const option = options.find((o) => o.to === to);
     if (!option) throw new ApiError(422, 'TRANSITION_NOT_ALLOWED', 'Transition not allowed');
     if (option.missingFields.length) {
@@ -287,7 +291,7 @@ export class DemoDataSource implements DataSource {
     const lines = Object.entries(materials ?? {});
     if (lines.length && !option.reviewMaterials) throw new ApiError(422, 'VALIDATION_FAILED', 'Materials require delivery');
     for (const [itemId, qty] of lines) {
-      const item = await this.getItem(itemId);
+      const item = this.findItem(itemId);
       const unit = this.config.units?.find(u => u.code === item.unit);
       const decimals = stockDecimals(item.unit, unit?.decimals);
       if (!(qty > 0) || !Number.isFinite(qty) || Number(qty.toFixed(decimals)) !== qty
@@ -296,7 +300,7 @@ export class DemoDataSource implements DataSource {
       }
     }
     for (const [itemId, quantity] of lines) {
-      await this.createMovement({itemId, quantity, type: 'ISSUE', recordId: id}, `delivery:${id}:${r.version}:${itemId}`);
+      this.applyMovement({itemId, quantity, type: 'ISSUE', recordId: id}, `delivery:${id}:${r.version}:${itemId}`);
     }
     const from = r.stage;
     r.stage = to;
@@ -420,6 +424,10 @@ export class DemoDataSource implements DataSource {
   }
 
   async getItem(id: string) {
+    return this.findItem(id);
+  }
+
+  private findItem(id: string) {
     const i = this.items.find((x) => x.id === id);
     if (!i) throw new ApiError(404, 'NOT_FOUND', 'Item not found');
     return i;
@@ -439,8 +447,12 @@ export class DemoDataSource implements DataSource {
   }
 
   async createMovement(body: MovementRequest, idempotencyKey: string): Promise<MovementResult> {
+    return this.applyMovement(body, idempotencyKey);
+  }
+
+  private applyMovement(body: MovementRequest, idempotencyKey: string): MovementResult {
     const previous = this.movementKeys.get(idempotencyKey);
-    const item = await this.getItem(body.itemId);
+    const item = this.findItem(body.itemId);
     if (previous) {
       const movement = previous.movement;
       const original = movement.type === 'COUNT' ? movement.balanceAfter : movement.type === 'ISSUE' ? -movement.quantity : movement.quantity;
@@ -454,6 +466,10 @@ export class DemoDataSource implements DataSource {
       throw new ApiError(409, 'CONFLICT', 'Stock changed since this count was opened. Check the current balance and enter a fresh count.');
     }
     const decimals = stockDecimals(item.unit, unit?.decimals);
+    if ((body.type === 'RECEIPT' || body.type === 'ISSUE') && body.quantity <= 0)
+      throw new ApiError(422, 'VALIDATION_FAILED', 'Receipt and issue quantities must be positive');
+    if (body.type === 'ADJUSTMENT' && body.quantity === 0)
+      throw new ApiError(422, 'VALIDATION_FAILED', 'Adjustment must change stock');
     if (body.type === 'COUNT' && body.quantity < 0) throw new ApiError(422, 'VALIDATION_FAILED', 'Remaining stock must be zero or positive');
     if (!Number.isFinite(body.quantity) || Number(body.quantity.toFixed(decimals)) !== body.quantity) {
       throw new ApiError(422, 'VALIDATION_FAILED', 'Invalid stock quantity', [

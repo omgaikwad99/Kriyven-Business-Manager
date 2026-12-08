@@ -9,6 +9,7 @@ import com.kriyven.business.AccessContext;
 import com.kriyven.config.model.BusinessConfig.EntityDef;
 import com.kriyven.inventory.InventoryRepository;
 import com.kriyven.inventory.InventoryRepository.Item;
+import com.kriyven.inventory.StockUnits;
 import com.kriyven.money.MoneyService;
 import com.kriyven.records.RecordRepository;
 import com.kriyven.records.RecordRow;
@@ -103,13 +104,17 @@ public class VoiceService {
                     warnings.add("Several materials match '" + itemText + "'. Enter the exact material name or SKU.");
                 }
                 String unit = d.hasNonNull("unit") ? d.path("unit").asText() : null;
-                if (item != null && unit != null && !unit.equalsIgnoreCase(item.unit())
-                        && ctx.config().unit(item.unit()).map(u -> !u.label().toLowerCase(Locale.ROOT)
-                        .startsWith(unit.toLowerCase(Locale.ROOT))).orElse(true)) {
-                    warnings.add("You said '" + unit + "' but " + item.name() + " is counted in " + item.unit() + ".");
-                }
                 if (qty == null) {
                     warnings.add("I didn't catch the quantity.");
+                } else if (item != null) {
+                    String stockUnit = item.unit();
+                    var divisor = StockUnits.divisor(unit, stockUnit, ctx.config().unit(stockUnit).map(u -> u.label()).orElse(stockUnit));
+                    if (divisor == null) {
+                        warnings.add("Enter the quantity of " + item.name() + " in " + stockUnit + ".");
+                        qty = null;
+                    } else {
+                        qty = qty.divide(divisor);
+                    }
                 }
                 return new VoiceDraft(transcript, type, movement, item == null ? null : item.id(),
                         item == null ? itemText : item.name(), qty, item == null ? unit : item.unit(), null, null, null,

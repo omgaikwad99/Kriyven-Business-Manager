@@ -6,7 +6,7 @@ import { DynamicForm } from '../components/DynamicForm';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { BarcodeScanner } from '../features/BarcodeScanner';
 import { VoiceEntry } from '../features/VoiceEntry';
-import { RecordPurchaseButton } from '../features/ScanBillPage';
+import { useStartPurchase } from '../features/ScanBillPage';
 import { useCanMoney } from '../features/common';
 import { newIdempotencyKey, useAsync } from '../hooks';
 import { useI18n } from '../i18n/I18nContext';
@@ -150,7 +150,10 @@ function MovementForm({ item, initialType, onDone }: { item: Item; initialType: 
   const { t } = useI18n();
   const { ds, workspace, term, demo } = useWorkspace();
   const canRecordMoney = useCanMoney('record');
+  const startPurchase = useStartPurchase();
+  const [stockOnly, setStockOnly] = useState(false);
   const [type, setType] = useState<MovementType>(initialType);
+  const pricedReceipt = type === 'RECEIPT' && !demo && canRecordMoney;
   const [quantity, setQuantity] = useState('');
   const [enteredUnit, setEnteredUnit] = useState(item.unit);
   const q = stockQuantity(quantity, item.unit, enteredUnit);
@@ -172,6 +175,10 @@ function MovementForm({ item, initialType, onDone }: { item: Item; initialType: 
     setBusy(true);
     setError(undefined);
     try {
+      if (pricedReceipt && !stockOnly) {
+        await startPurchase(item.id, q);
+        return;
+      }
       const result = await ds.createMovement({ itemId: item.id, type, quantity: q, reason: reason || undefined,
         expectedBalance: type === 'COUNT' ? item.balance : undefined }, key);
       setKey(newIdempotencyKey());
@@ -190,7 +197,7 @@ function MovementForm({ item, initialType, onDone }: { item: Item; initialType: 
       <form onSubmit={submit} className="form-grid" noValidate>
         <div className="field">
           <label htmlFor="mv-type">{t('inventory.movementType')}</label>
-          <select id="mv-type" autoFocus value={type} onChange={(e) => { setType(e.target.value as MovementType); setQuantity(''); setLocalError(undefined); setKey(newIdempotencyKey()); }}>
+          <select id="mv-type" autoFocus disabled={busy} value={type} onChange={(e) => { setType(e.target.value as MovementType); setStockOnly(false); setQuantity(''); setLocalError(undefined); setKey(newIdempotencyKey()); }}>
             {(['RECEIPT', 'ISSUE', 'ADJUSTMENT', 'COUNT'] as const).map((m) => (
               <option key={m} value={m}>{t(`inventory.type.${m}` as MessageKey)}</option>
             ))}
@@ -206,14 +213,17 @@ function MovementForm({ item, initialType, onDone }: { item: Item; initialType: 
           {type === 'COUNT' && <small>{t('inventory.countHint')}</small>}
           {localError && <small id="mv-qty-error" className="field-error">{localError}</small>}
         </div>
-        <div className="field">
+        {(!pricedReceipt || stockOnly) && <div className="field">
           <label htmlFor="mv-reason">{t('inventory.reason')}</label>
           <input id="mv-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
-        </div>
+        </div>}
+        {pricedReceipt && <label className="inline">
+          <input type="checkbox" checked={stockOnly} onChange={e => setStockOnly(e.target.checked)} />
+          {t('purchase.stockOnly')}
+        </label>}
         <div className="actions">
-          {!demo && canRecordMoney && type === 'RECEIPT' && <RecordPurchaseButton itemId={item.id} quantity={q} disabled={busy} />}
-          <button type="submit" className={!demo && canRecordMoney && type === 'RECEIPT' ? undefined : 'primary'} disabled={busy}>
-            {busy ? t('common.saving') : t(type === 'RECEIPT' ? 'purchase.saveQuantity' : 'common.save')}
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? t('common.saving') : t(pricedReceipt && !stockOnly ? 'purchase.record' : type === 'RECEIPT' ? 'purchase.saveQuantity' : 'common.save')}
           </button>
           <button type="button" onClick={() => void onDone()} disabled={busy}>{t('common.cancel')}</button>
         </div>

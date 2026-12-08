@@ -5,6 +5,7 @@ import com.kriyven.business.AccessContext;
 import com.kriyven.config.FieldValues;
 import com.kriyven.config.model.BusinessConfig.CategoryDef;
 import com.kriyven.config.model.BusinessConfig.EntityDef;
+import com.kriyven.records.DerivedValues;
 import com.kriyven.records.RecordRepository;
 import com.kriyven.records.RecordRow;
 import com.kriyven.records.RecordService;
@@ -29,12 +30,12 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Money ledger: income, expenses, payments in/out, invoices (receivables) and bills (payables).
- * Entries are immutable; mistakes are corrected by voiding. Party balances are always derived from the ledger:
- * receivable = invoices - payments in, payable = bills - payments out.
+ * Entries are immutable. Party balances include outstanding work and reconcile linked ledger entries.
  */
 @Service
 public class MoneyService {
@@ -82,12 +83,14 @@ public class MoneyService {
 
     private final JdbcClient jdbc;
     private final RecordRepository records;
+    private final DerivedValues derived;
     private final AuditService audit;
     private final Clock clock;
 
-    public MoneyService(JdbcClient jdbc, RecordRepository records, AuditService audit, Clock clock) {
+    public MoneyService(JdbcClient jdbc, RecordRepository records, DerivedValues derived, AuditService audit, Clock clock) {
         this.jdbc = jdbc;
         this.records = records;
+        this.derived = derived;
         this.audit = audit;
         this.clock = clock;
     }
@@ -149,9 +152,18 @@ public class MoneyService {
         if (in.invoiceId() != null) {
             if (!"PAYMENT_IN".equals(kind)) {
                 errors.add(new FieldIssue("invoiceId", "only payments received can be linked to an invoice"));
-            } else if (jdbc.sql("select count(*) from invoices where business_id = ? and id = ? and status = 'ISSUED'")
-                    .params(ctx.businessId(), in.invoiceId()).query(Integer.class).single() == 0) {
-                errors.add(new FieldIssue("invoiceId", "invoice was not found or is cancelled"));
+            } else {
+                var total = jdbc.sql("select grand_total from invoices where business_id = ? and id = ? and status = 'ISSUED' for update")
+                        .params(ctx.businessId(), in.invoiceId()).query(BigDecimal.class).optional();
+                if (key != null) {
+                    var replay = findByKey(ctx.businessId(), key);
+                    if (replay.isPresent()) return replay.get();
+                }
+                if (total.isEmpty()) {
+                    errors.add(new FieldIssue("invoiceId", "invoice was not found or is cancelled"));
+                } else if (amount.compareTo(total.get().subtract(paidAgainstInvoice(ctx.businessId(), in.invoiceId()))) > 0) {
+                    errors.add(new FieldIssue("amount", "exceeds the outstanding invoice balance"));
+                }
             }
         }
         if (!errors.isEmpty()) {
@@ -307,36 +319,53 @@ public class MoneyService {
                 .limit(500).toList();
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<PartyBalance> balances(AccessContext ctx) {
         ctx.requireMoney("read");
-        return balances(ctx.businessId());
+        var balances = new LinkedHashMap<String, PartyTotals>();
+        var work = WorkDues.load(ctx, records, derived);
+        jdbc.sql("""
+                        select case when invoice_id is null or kind = 'INVOICE' then record_id end as work_id,
+                               kind, party_key, party_record_id, max(party_name) as party_name, sum(amount) as amount
+                        from money_entries where business_id = ? and voided = false and party_key is not null
+                        group by case when invoice_id is null or kind = 'INVOICE' then record_id end,
+                                 kind, party_key, party_record_id""")
+                .param(ctx.businessId()).query(rs -> {
+                    var party = new WorkDues.Account(Db.uuid(rs, "party_record_id"), rs.getString("party_key"), rs.getString("party_name"));
+                    var kind = rs.getString("kind");
+                    var amount = rs.getBigDecimal("amount");
+                    balances.computeIfAbsent(party.key(), k -> new PartyTotals(party)).posted.merge(kind, amount, BigDecimal::add);
+                    work.applyPosting(Db.uuid(rs, "work_id"), kind, amount, party);
+                });
+        for (var extra : work.remaining()) {
+            var p = extra.account();
+            var totals = balances.computeIfAbsent(p.key(), k -> new PartyTotals(p));
+            if (extra.outgoing()) totals.workPayable = totals.workPayable.add(extra.value());
+            else totals.workReceivable = totals.workReceivable.add(extra.value());
+        }
+        return balances.values().stream().map(PartyTotals::balance)
+                .sorted((a, b) -> b.receivable().add(b.payable()).compareTo(a.receivable().add(a.payable()))).toList();
     }
 
-    public List<PartyBalance> balances(UUID businessId) {
-        return jdbc.sql("""
-                        select party_key, party_record_id, max(party_name) as party_name,
-                          coalesce(sum(case when kind = 'INVOICE' then amount end), 0) as invoiced,
-                          coalesce(sum(case when kind = 'PAYMENT_IN' then amount end), 0) as received,
-                          coalesce(sum(case when kind = 'BILL' then amount end), 0) as billed,
-                          coalesce(sum(case when kind = 'PAYMENT_OUT' then amount end), 0) as paid
-                        from money_entries
-                        where business_id = ? and voided = false and party_key is not null
-                        group by party_key, party_record_id""")
-                .param(businessId)
-                .query((rs, i) -> {
-                    BigDecimal invoiced = rs.getBigDecimal("invoiced");
-                    BigDecimal received = rs.getBigDecimal("received");
-                    BigDecimal billed = rs.getBigDecimal("billed");
-                    BigDecimal paid = rs.getBigDecimal("paid");
-                    return new PartyBalance(rs.getString("party_key"), Db.uuid(rs, "party_record_id"),
-                            rs.getString("party_name"), money(invoiced), money(received), money(billed), money(paid),
-                            money(invoiced.subtract(received)), money(billed.subtract(paid)));
-                })
-                .list().stream()
-                .sorted((a, b) -> b.receivable().add(b.payable()).compareTo(a.receivable().add(a.payable())))
-                .toList();
+    private static final class PartyTotals {
+        final WorkDues.Account party;
+        final Map<String, BigDecimal> posted = new LinkedHashMap<>();
+        BigDecimal workReceivable = BigDecimal.ZERO;
+        BigDecimal workPayable = BigDecimal.ZERO;
+
+        PartyTotals(WorkDues.Account party) { this.party = party; }
+
+        PartyBalance balance() {
+            var invoiced = money(posted.get("INVOICE"));
+            var received = money(posted.get("PAYMENT_IN"));
+            var billed = money(posted.get("BILL"));
+            var paid = money(posted.get("PAYMENT_OUT"));
+            return new PartyBalance(party.key(), party.id(), party.name(), invoiced, received, billed, paid,
+                    money(invoiced.subtract(received).add(workReceivable)), money(billed.subtract(paid).add(workPayable)));
+        }
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Summary summary(AccessContext ctx, LocalDate from, LocalDate to) {
         ctx.requireMoney("read");
         UUID businessId = ctx.businessId();
@@ -370,7 +399,7 @@ public class MoneyService {
                 .map(Entry::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal cashIn = income.add(byKind.getOrDefault("PAYMENT_IN", BigDecimal.ZERO)).add(jobPaymentsIn);
         BigDecimal cashOut = expenses.add(byKind.getOrDefault("PAYMENT_OUT", BigDecimal.ZERO)).add(recordPaymentsOut);
-        List<PartyBalance> balances = balances(businessId);
+        List<PartyBalance> balances = balances(ctx);
         BigDecimal receivable = balances.stream().map(PartyBalance::receivable).filter(v -> v.signum() > 0)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal payable = balances.stream().map(PartyBalance::payable).filter(v -> v.signum() > 0)

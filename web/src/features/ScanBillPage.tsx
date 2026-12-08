@@ -54,21 +54,28 @@ export function ScanBillPage() {
   );
 }
 
-export function RecordPurchaseButton({ itemId, quantity, disabled }: { itemId: string; quantity?: number; disabled?: boolean }) {
-  const { t } = useI18n();
+export function useStartPurchase() {
   const { base } = useWorkspace();
   const api = useFeatureApi();
   const navigate = useNavigate();
+  return async (itemId: string, quantity: number) => {
+    const draft = await api.createPurchaseDraft();
+    const params = new URLSearchParams({ draft: draft.id, item: itemId, quantity: String(quantity) });
+    navigate(`${base}/purchases?${params}`);
+  };
+}
+
+export function RecordPurchaseButton({ itemId, quantity, disabled }: { itemId: string; quantity?: number; disabled?: boolean }) {
+  const { t } = useI18n();
+  const startPurchase = useStartPurchase();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   async function start() {
+    if (!quantity || quantity <= 0) return;
     setBusy(true);
     setError(undefined);
     try {
-      const draft = await api.createPurchaseDraft();
-      const params = new URLSearchParams({ draft: draft.id, item: itemId });
-      if (quantity && quantity > 0) params.set('quantity', String(quantity));
-      navigate(`${base}/purchases?${params}`);
+      await startPurchase(itemId, quantity);
     } catch (err) {
       setError(err);
     } finally {
@@ -233,7 +240,7 @@ function Review({ draft, items, duplicateDoc, initialItem, initialQuantity, onDo
       itemId: l.itemId ?? (!draft.lines.length && initialItem ? initialItem : canManage && l.description ? 'new' : ''),
       newSku: l.itemId ? '' : suggestSku(l.description),
       newName: l.description,
-      newUnit: units.find((u) => u.code.toLowerCase() === (l.unit ?? '').toLowerCase())?.code ?? units[0]?.code ?? '',
+      newUnit: l.unit ? units.find((u) => [u.code, u.label].some(v => v.toLowerCase() === l.unit?.toLowerCase()))?.code ?? '' : units[0]?.code ?? '',
       description: l.description,
       quantity: l.quantity != null ? String(l.quantity) : !draft.lines.length ? initialQuantity ?? '' : '',
       unitPrice: l.unitPrice != null ? String(l.unitPrice) : '',
@@ -246,6 +253,16 @@ function Review({ draft, items, duplicateDoc, initialItem, initialQuantity, onDo
 
   const setLine = (i: number, patch: Partial<ReviewLine>) =>
     setLines((ls) => ls.map((l, n) => (n === i ? { ...l, ...patch } : l)));
+
+  function lineUnit(line: ReviewLine) {
+    return line.itemId === 'new' || !line.itemId ? line.newUnit : items.find(it => it.id === line.itemId)?.unit ?? '';
+  }
+
+  function changeSelection(i: number, patch: Pick<ReviewLine, 'itemId'> | Pick<ReviewLine, 'newUnit'>) {
+    const line = lines[i];
+    const changedUnit = lineUnit(line) !== lineUnit({ ...line, ...patch });
+    setLine(i, changedUnit ? { ...patch, quantity: '', unitPrice: '' } : patch);
+  }
 
   async function confirm(e: FormEvent) {
     e.preventDefault();
@@ -305,7 +322,7 @@ function Review({ draft, items, duplicateDoc, initialItem, initialQuantity, onDo
               <input value={l.description} maxLength={200} onChange={(e) => setLine(i, { description: e.target.value })} />
             </label>
             <label>{t('scan.matchTo')} <span className="muted small">({t(`scan.match.${l.hint}` as MessageKey)})</span>
-              <select required value={l.itemId} onChange={(e) => setLine(i, { itemId: e.target.value })}>
+              <select required value={l.itemId} onChange={(e) => changeSelection(i, { itemId: e.target.value })}>
                 <option value="">{t('f.choose')}</option>
                 {canManage && <option value="new">{t('scan.newItem')}</option>}
                 {items.map((it) => <option key={it.id} value={it.id}>{it.name} ({it.unit})</option>)}
@@ -316,15 +333,16 @@ function Review({ draft, items, duplicateDoc, initialItem, initialQuantity, onDo
                 <label>{t('scan.newName')}<input required maxLength={160} value={l.newName} onChange={(e) => setLine(i, { newName: e.target.value })} /></label>
                 <label>{t('scan.newSku')}<input maxLength={60} value={l.newSku} onChange={(e) => setLine(i, { newSku: e.target.value })} /></label>
                 <label>{t('term.unit')}
-                  <select value={l.newUnit} onChange={(e) => setLine(i, { newUnit: e.target.value })}>
+                  <select required value={l.newUnit} onChange={(e) => changeSelection(i, { newUnit: e.target.value })}>
+                    <option value="">{t('f.choose')}</option>
                     {units.map((u) => <option key={u.code} value={u.code}>{u.label}</option>)}
                   </select>
                 </label>
               </>
             )}
-            <label>{t('inv.qty')}<input type="number" min="0.000001" step="any" required value={l.quantity}
+            <label>{t('inv.qty')} {lineUnit(l) && `(${lineUnit(l)})`}<input type="number" min="0.000001" step="any" required value={l.quantity}
               onChange={(e) => setLine(i, { quantity: e.target.value })} /></label>
-            <label>{t('inv.price')}<input type="number" min="0" step="0.01" required={canRecordMoney && total === ''} value={l.unitPrice}
+            <label>{t('inv.price')} {lineUnit(l) && `(/ ${lineUnit(l)})`}<input type="number" min="0" step="0.01" required={canRecordMoney && total === ''} value={l.unitPrice}
               onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></label>
             {lines.length > 1 && (
               <button type="button" className="link" onClick={() => setLines((ls) => ls.filter((_, n) => n !== i))}>{t('inv.removeLine')}</button>

@@ -16,6 +16,7 @@ import com.kriyven.inventory.InventoryRepository.Item;
 import com.kriyven.inventory.InventoryService;
 import com.kriyven.inventory.InventoryService.ItemInput;
 import com.kriyven.inventory.InventoryService.MoveInput;
+import com.kriyven.inventory.StockUnits;
 import com.kriyven.invoicing.Gst;
 import com.kriyven.money.MoneyService;
 import com.kriyven.money.MoneyService.Party;
@@ -160,13 +161,13 @@ public class PurchaseService {
         return jdbc.sql("""
                         select * from ai_drafts where business_id = ? and kind = 'PURCHASE' and status = ?
                         order by created_at desc limit 100""")
-                .params(ctx.businessId(), s).query((rs, i) -> draftOf(rs)).list();
+                .params(ctx.businessId(), s).query((rs, i) -> draftOf(ctx, rs)).list();
     }
 
     public DraftView draft(AccessContext ctx, UUID id) {
         ctx.requireInventory("read");
         return jdbc.sql("select * from ai_drafts where business_id = ? and id = ? and kind = 'PURCHASE'")
-                .params(ctx.businessId(), id).query((rs, i) -> draftOf(rs)).optional()
+                .params(ctx.businessId(), id).query((rs, i) -> draftOf(ctx, rs)).optional()
                 .orElseThrow(() -> ApiException.notFound("Draft"));
     }
 
@@ -221,6 +222,7 @@ public class PurchaseService {
             errors.add(new FieldIssue("lines", "must have 1 to 100 lines"));
         }
         BigDecimal linesTotal = BigDecimal.ZERO;
+        boolean needsPrice = ctx.config().moduleEnabled("money") && ctx.permissions().canMoney("record") && in.total() == null;
         for (int n = 0; n < lines.size(); n++) {
             ConfirmLine l = lines.get(n);
             String p = "lines[" + n + "]";
@@ -234,6 +236,8 @@ public class PurchaseService {
             }
             if (l.unitPrice() != null && (l.unitPrice().signum() < 0 || l.unitPrice().stripTrailingZeros().scale() > 2)) {
                 errors.add(new FieldIssue(p + ".unitPrice", "must be zero or more with at most 2 decimals"));
+            } else if (needsPrice && l.unitPrice() == null) {
+                errors.add(new FieldIssue(p + ".unitPrice", "enter a unit price or the bill total"));
             }
             if (l.description() != null && l.description().length() > 200) {
                 errors.add(new FieldIssue(p + ".description", "must be at most 200 characters"));
@@ -391,15 +395,15 @@ public class PurchaseService {
             String unit = l.hasNonNull("unit") ? truncate(l.path("unit").asText(), 40) : null;
             Match match = match(description, all);
             Item item = match.item();
-            if (item != null && unit != null && !unitMatches(ctx, item.unit(), unit)) {
-                warnings.add("Line " + n + ": bill says '" + unit + "' but " + item.name() + " is counted in '" + item.unit() + "'");
+            var line = inStockUnits(ctx, new DraftLine(description, qty, unit, price, lineTotal, item == null ? null : item.id(),
+                    item == null ? null : item.name(), item == null ? null : item.sku(), item == null ? null : item.unit(), match.how()));
+            if (qty != null && line.quantity() == null) {
+                warnings.add("Line " + n + ": enter the quantity and price in " + item.unit() + ". The bill uses " + unit + ".");
             }
-            if (qty == null) {
+            if (line.quantity() == null) {
                 uncertain.add("lines[" + (n - 1) + "].quantity");
             }
-            lines.add(new DraftLine(description, qty, unit, price, lineTotal, item == null ? null : item.id(),
-                    item == null ? null : item.name(), item == null ? null : item.sku(), item == null ? null : item.unit(),
-                    match.how()));
+            lines.add(line);
         }
         String supplier = text(x, "supplierName", 160);
         String gstin = text(x, "supplierGstin", 15);
@@ -493,23 +497,22 @@ public class PurchaseService {
         return null;
     }
 
-    private static boolean unitMatches(AccessContext ctx, String itemUnit, String billUnit) {
-        String b = billUnit.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
-        if (itemUnit.equalsIgnoreCase(b)) {
-            return true;
-        }
-        return ctx.config().unit(itemUnit).map(u -> {
-            String label = u.label().toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
-            return label.equals(b) || label.startsWith(b) || b.startsWith(label) || (label + "s").equals(b);
-        }).orElse(false);
+    private static DraftLine inStockUnits(AccessContext ctx, DraftLine line) {
+        String target = line.itemUnit();
+        if (target == null || target.equals(line.unit())) return line;
+        var factor = StockUnits.divisor(line.unit(), target, ctx.config().unit(target).map(u -> u.label()).orElse(target));
+        var quantity = factor == null || line.quantity() == null ? null : line.quantity().divide(factor);
+        var price = factor == null || line.unitPrice() == null ? null : line.unitPrice().multiply(factor);
+        return new DraftLine(line.description(), quantity, target, price, line.lineTotal(),
+                line.itemId(), line.itemName(), line.itemSku(), target, line.match());
     }
 
-    private DraftView draftOf(java.sql.ResultSet rs) throws java.sql.SQLException {
+    private DraftView draftOf(AccessContext ctx, java.sql.ResultSet rs) throws java.sql.SQLException {
         try {
             DraftView stored = mapper.readValue(rs.getString("draft_json"), DraftView.class);
             return new DraftView(stored.id(), rs.getString("status"), stored.documentId(), stored.provider(),
                     stored.supplierName(), stored.supplierGstin(), stored.partyRecordId(), stored.invoiceNumber(),
-                    stored.invoiceDate(), stored.total(), stored.linesTotal(), stored.lines(), stored.uncertain(),
+                    stored.invoiceDate(), stored.total(), stored.linesTotal(), stored.lines().stream().map(l -> inStockUnits(ctx, l)).toList(), stored.uncertain(),
                     stored.warnings(), stored.note(), Db.uuid(rs, "result_id"), stored.createdAt());
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Stored draft is corrupt", e);
@@ -526,7 +529,7 @@ public class PurchaseService {
         }
         try {
             BigDecimal v = n.isNumber() ? n.decimalValue() : new BigDecimal(n.asText().replaceAll("[^0-9.\\-]", ""));
-            return v.abs().compareTo(new BigDecimal("1000000000")) >= 0 ? null : v.setScale(Math.min(Math.max(v.scale(), 0), 4), RoundingMode.HALF_UP);
+            return v.abs().compareTo(new BigDecimal("1000000000")) >= 0 ? null : v.setScale(Math.min(Math.max(v.scale(), 0), 6), RoundingMode.HALF_UP);
         } catch (NumberFormatException e) {
             return null;
         }

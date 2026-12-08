@@ -235,7 +235,7 @@ function NewInvoiceForm() {
                 onChange={(e) => setLine(i, { hsnSac: e.target.value })} />
             </label>
             <label>{t('inv.qty')}
-              <input type="number" inputMode="decimal" min="0.0001" step="any" required value={l.quantity}
+              <input type="number" inputMode="decimal" min="0.000001" step="any" required value={l.quantity}
                 onChange={(e) => setLine(i, { quantity: e.target.value })} />
             </label>
             <label>{t('inv.price')}

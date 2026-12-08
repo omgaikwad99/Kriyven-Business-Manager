@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Receipt photo/PDF/text → AI draft → human review → stock, purchase record and supplier bill. */
 class ReceiptToStockTest extends FeatureTestSupport {
@@ -19,6 +21,87 @@ class ReceiptToStockTest extends FeatureTestSupport {
             5 pcs Tea pack @ 120
             Total: 1020
             """;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"printing", "construction", "retail", "other"})
+    void purchaseSaleAndPaymentsReconcileAcrossProfiles(String profile) throws Exception {
+        Session owner = register(profile);
+        String item = itemId(owner, "QA-1", "Supplies", profile.equals("construction") ? "nos" : "pcs");
+        String base = base(owner);
+        String confirm = base + "/purchases/drafts/" + post(base + "/purchases/drafts", owner, Map.of()).at("/id").asText() + "/confirm";
+        var unpriced = Map.of("supplierName", "QA Supplier", "lines", List.of(Map.of("itemId", item, "quantity", 10)));
+        assertThat(post(confirm, owner, unpriced).status()).isEqualTo(422);
+        assertThat(item(owner, item).path("balance").decimalValue()).isZero();
+
+        var purchase = Map.of("supplierName", "QA Supplier", "paidAmount", 80,
+                "lines", List.of(Map.of("itemId", item, "quantity", 10, "unitPrice", 20)));
+        var bought = post(confirm, owner, purchase);
+        assertThat(bought.status()).as(bought.body().toString()).isEqualTo(201);
+        assertThat(post(confirm, owner, purchase).at("/id")).isEqualTo(bought.at("/id"));
+        assertThat(item(owner, item).path("balance").decimalValue()).isEqualByComparingTo("10");
+        var summary = get(base + "/money/summary", owner);
+        assertThat(summary.at("/cashOut").decimalValue()).isEqualByComparingTo("80");
+        assertThat(summary.at("/totalPayable").decimalValue()).isEqualByComparingTo("120");
+
+        assertThat(post(base + "/money/entries", owner, Map.of("kind", "PAYMENT_OUT", "partyName", "QA Supplier",
+                "amount", 120)).status()).isEqualTo(201);
+        assertThat(item(owner, item).path("balance").decimalValue()).isEqualByComparingTo("10");
+        summary = get(base + "/money/summary", owner);
+        assertThat(summary.at("/cashOut").decimalValue()).isEqualByComparingTo("200");
+        assertThat(summary.at("/totalPayable").decimalValue()).isZero();
+
+        var sale = Map.of("buyer", Map.of("name", "QA Buyer"), "deductStock", true,
+                "lines", List.of(Map.of("itemId", item, "quantity", 3, "unitPrice", 50)));
+        var invoice = postWithKey(base + "/invoices", owner, sale, "sale");
+        assertThat(invoice.status()).as(invoice.body().toString()).isEqualTo(201);
+        String invoiceId = invoice.at("/id").asText();
+        assertThat(postWithKey(base + "/invoices", owner, sale, "sale").at("/id").asText()).isEqualTo(invoiceId);
+        assertThat(item(owner, item).path("balance").decimalValue()).isEqualByComparingTo("7");
+        var payment = Map.of("kind", "PAYMENT_IN", "partyName", "QA Buyer", "amount", 50, "invoiceId", invoiceId);
+        var received = postWithKey(base + "/money/entries", owner, payment, "installment");
+        assertThat(received.status()).isEqualTo(201);
+        assertThat(postWithKey(base + "/money/entries", owner, payment, "installment").at("/id")).isEqualTo(received.at("/id"));
+        assertThat(post(base + "/money/entries", owner, Map.of("kind", "PAYMENT_IN", "partyName", "QA Buyer",
+                "amount", 101, "invoiceId", invoiceId)).status()).isEqualTo(422);
+        summary = get(base + "/money/summary", owner);
+        assertThat(summary.at("/cashIn").decimalValue()).isEqualByComparingTo("50");
+        assertThat(summary.at("/totalReceivable").decimalValue()).isEqualByComparingTo("100");
+        assertThat(post(base + "/money/entries", owner, Map.of("kind", "PAYMENT_IN", "partyName", "QA Buyer",
+                "amount", 100, "invoiceId", invoiceId)).status()).isEqualTo(201);
+        summary = get(base + "/money/summary", owner);
+        assertThat(summary.at("/totalReceivable").decimalValue()).isZero();
+        assertThat(summary.at("/net").decimalValue()).isEqualByComparingTo("-50");
+        assertThat(item(owner, item).path("balance").decimalValue()).isEqualByComparingTo("7");
+
+        var second = post(base + "/invoices", owner, sale);
+        assertThat(second.status()).isEqualTo(201);
+        String cancel = base + "/invoices/" + second.at("/id").asText() + "/cancel";
+        assertThat(item(owner, item).path("balance").decimalValue()).isEqualByComparingTo("4");
+        for (int i = 0; i < 2; i++) {
+            assertThat(post(cancel, owner, Map.of("reason", "Duplicate order")).at("/status").asText()).isEqualTo("CANCELLED");
+            assertThat(item(owner, item).path("balance").decimalValue()).isEqualByComparingTo("7");
+        }
+        assertThat(get(base + "/money/summary", owner).at("/totalReceivable").decimalValue()).isZero();
+    }
+
+    @Test
+    void scannedWeightIsConvertedBeforeReviewAndKeepsItsValue() throws Exception {
+        Session owner = register("printing");
+        String ink = itemId(owner, "INK", "Ink", "kg");
+        String bill = "Supplier: QA Supplier\n250 g Ink @ 2\n2 boxes Ink @ 20\nTotal: 540\n";
+        var doc = upload(owner, base(owner) + "/documents", "file", "ink.txt", "text/plain",
+                bill.getBytes(StandardCharsets.UTF_8), Map.of("kind", "receipt"));
+        var draft = post(base(owner) + "/purchases/drafts", owner, Map.of("documentId", doc.at("/id").asText()));
+        var saved = get(base(owner) + "/purchases/drafts/" + draft.at("/id").asText(), owner);
+        for (var view : List.of(draft, saved)) {
+            assertThat(view.at("/lines/0/itemId").asText()).isEqualTo(ink);
+            assertThat(view.at("/lines/0/quantity").decimalValue()).isEqualByComparingTo("0.25");
+            assertThat(view.at("/lines/0/unitPrice").decimalValue()).isEqualByComparingTo("2000");
+            assertThat(view.at("/lines/0/lineTotal").decimalValue()).isEqualByComparingTo("500");
+            assertThat(view.at("/lines/1/quantity").isNull()).isTrue();
+            assertThat(view.at("/lines/1/unitPrice").isNull()).isTrue();
+        }
+    }
 
     @Test
     void scannedBillBecomesStockOnlyAfterConfirmationAndOnlyOnce() throws Exception {

@@ -49,6 +49,9 @@ API on http://localhost:8080 · Swagger UI http://localhost:8080/swagger-ui.html
 Demo logins (password `demo-pass-123`): `owner@printing.demo`, `staff@printing.demo`, `owner@builder.demo`,
 `supervisor@builder.demo`.
 
+To bring up component using docker:
+docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build app
+
 **PWA (Node 22):**
 
 ```powershell

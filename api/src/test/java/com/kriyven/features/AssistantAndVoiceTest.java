@@ -82,6 +82,17 @@ class AssistantAndVoiceTest extends FeatureTestSupport {
     }
 
     @Test
+    void voiceUsageRespectsTheStockingUnit() throws Exception {
+        Session owner = register("printing");
+        itemId(owner, "INK", "Ink", "kg");
+        assertThat(say(owner, "used 1 mg ink").at("/quantity").decimalValue()).isEqualByComparingTo("0.000001");
+        assertThat(say(owner, "used 1.001 g ink").at("/quantity").decimalValue()).isEqualByComparingTo("0.001001");
+        var mismatch = say(owner, "used 2 boxes ink");
+        assertThat(mismatch.at("/quantity").isNull()).isTrue();
+        assertThat(mismatch.at("/warnings/0").asText()).contains("kg");
+    }
+
+    @Test
     void voiceEntriesBecomeReviewableDrafts() throws Exception {
         Session owner = register("other");
         String sugar = itemId(owner, "SUG", "Sugar", "pcs");
